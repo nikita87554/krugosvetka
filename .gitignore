@@ -1,0 +1,12 @@
+# публикуется только то, что нужно приложению
+.DS_Store
+__pycache__/
+.claude/
+PLAN.md
+preview.html
+mockups/
+lists/
+tools/
+vendor/
+# файлы прогресса
+krugosvetka-*.json

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Кругосветка</title>
+<meta name="description" content="Флаги и столицы 195 стран с картинами для запоминания">
+<meta name="theme-color" content="#1f3a4d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Кругосветка">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="screen">
+  <header class="hero">
+    <div><h1>Кругосветка</h1><small>Флаги и столицы всего мира</small></div>
+    <div class="score">
+      <div class="stamp"><b id="count">0</b><span>из <span id="total">195</span><br>стран</span></div>
+      <p>почти выучено: <b id="almost">0</b></p>
+    </div>
+  </header>
+
+  <main id="home" class="body">
+    <p id="warn" class="warnline" hidden>Браузер не даёт сохранить прогресс. Выйди из частного режима.</p>
+    <button id="update" class="btn" hidden>Вышла новая версия<small>нажми, чтобы обновить, прогресс останется</small></button>
+    <nav id="tabs" class="tabs"></nav>
+    <button id="study" class="btn main study"></button>
+    <p id="note" class="fine center"></p>
+    <div class="mapbox"><svg id="map" role="img" aria-label="Карта мира. Нажми на страну, чтобы открыть карточку"></svg></div>
+    <div class="legend"><span><i class="l-done"></i>выучена</span><span><i class="l-almost"></i>почти выучена</span><span><i class="l-study"></i>учу</span><span><i class="l-next"></i>впереди</span></div>
+    <div id="chips" class="chips"></div>
+    <div id="tickets" class="tickets"></div>
+    <section class="settings">
+      <div class="ask">
+        <span>Проверка:</span>
+        <div id="ask" class="tabs"></div>
+        <p id="ask-note" class="fine"></p>
+      </div>
+      <label>Новых за раз
+        <select id="batch"><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
+      </label>
+      <button id="export">Сохранить прогресс в файл</button>
+      <button id="import">Загрузить из файла</button>
+      <input id="file" type="file" accept="application/json,.json" hidden>
+      <div id="import-box"></div>
+      <button id="install" hidden>Установить приложение</button>
+      <div id="ios-install" class="fine" hidden><b>На экран «Домой»:</b> открой эту страницу в Safari, нажми «Поделиться» (в новых iOS она под кнопкой «•••») и выбери «На экран “Домой”». Потом загрузи файл прогресса уже внутри приложения: у значка он хранится отдельно от Safari.</div>
+      <p id="offline" class="fine"></p>
+    </section>
+  </main>
+
+  <section id="session" hidden>
+    <div class="top"><button data-act="home" aria-label="Выйти">✕</button><div class="bar"><b id="progress"></b></div><span id="counter"></span></div>
+    <div id="card-body" class="body narrow"></div>
+  </section>
+</div>
+
+<div id="toast" role="status"></div>
+<div id="popup" hidden><div id="popup-body" class="sheet"></div></div>
+
+<script src="data/map.js"></script>
+<script src="js/core.js"></script>
+<script src="data/europe.js"></script>
+<script src="data/asia.js"></script>
+<script src="data/africa.js"></script>
+<script src="data/namerica.js"></script>
+<script src="data/samerica.js"></script>
+<script src="data/oceania.js"></script>
+<script src="data/similar.js"></script>
+<script src="js/choices.js"></script>
+<script src="js/map.js"></script>
+<script src="js/app.js"></script>
+<script src="js/pwa.js"></script>
+</body>
+</html>

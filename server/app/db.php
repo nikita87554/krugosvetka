@@ -36,7 +36,6 @@ function db(): PDO
         } catch (PDOException $e) {
             throw new RuntimeException('база недоступна', (int) $e->getCode());   // без исходного текста: там имя пользователя
         }
-        $new->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $new->exec('SET SESSION innodb_lock_wait_timeout = 5');
         $pdo = $new;
     }
@@ -48,6 +47,19 @@ function sql(string $query, array $args = []): PDOStatement
     $s = db()->prepare($query);
     $s->execute($args);
     return $s;
+}
+
+// Два запроса столкнулись в базе (1213 — взаимная блокировка, 1205 — долго ждали). Такое бывает и безопасно повторить.
+function retry(callable $work)
+{
+    for ($try = 1; ; $try++) {
+        try {
+            return $work();
+        } catch (PDOException $e) {
+            if ($try === 4 || !in_array($e->errorInfo[1] ?? 0, [1205, 1213], true)) throw $e;
+            usleep(random_int(5000, 40000) * $try);
+        }
+    }
 }
 
 // Таблицы создаются сами при первом открытии страницы проверки.
@@ -107,8 +119,8 @@ function limit(string $bucket, int $max, int $seconds): void
     try {
         $who = substr(hash_hmac('sha256', $_SERVER['REMOTE_ADDR'] ?? '', 'duel' . config()['password']), 0, 32);
         $slice = intdiv(time(), $seconds) * $seconds;
-        sql('INSERT INTO duel_limits (who, bucket, slice, n) VALUES (?, ?, ?, 1)
-             ON DUPLICATE KEY UPDATE n = IF(slice = VALUES(slice), n + 1, 1), slice = VALUES(slice)', [$who, $bucket, $slice]);
+        retry(fn () => sql('INSERT INTO duel_limits (who, bucket, slice, n) VALUES (?, ?, ?, 1)
+             ON DUPLICATE KEY UPDATE n = IF(slice = VALUES(slice), n + 1, 1), slice = VALUES(slice)', [$who, $bucket, $slice]));
         $n = (int) sql('SELECT n FROM duel_limits WHERE who = ? AND bucket = ?', [$who, $bucket])->fetchColumn();
     } catch (Throwable $e) {
         if ($bucket === 'page') return;   // страница проверки должна открыться и без базы
@@ -124,6 +136,11 @@ function limit(string $bucket, int $max, int $seconds): void
 function sweep(bool $always = false): void
 {
     if (!$always && random_int(1, 50) !== 1) return;
-    sql('DELETE FROM duel_rooms WHERE created_at < ?', [now_ms() - ROOM_LIFE]);
-    sql('DELETE FROM duel_limits WHERE slice < ?', [time() - 3600]);
+    // сначала находим старые без блокировок, потом удаляем по ключу: идущие игры не ждут
+    foreach (sql('SELECT id FROM duel_rooms WHERE created_at < ? LIMIT 200', [now_ms() - ROOM_LIFE])->fetchAll() as $r) {
+        retry(fn () => sql('DELETE FROM duel_rooms WHERE id = ?', [$r['id']]));
+    }
+    foreach (sql('SELECT who, bucket FROM duel_limits WHERE slice < ? LIMIT 500', [time() - 3600])->fetchAll() as $r) {
+        retry(fn () => sql('DELETE FROM duel_limits WHERE who = ? AND bucket = ? AND slice < ?', [$r['who'], $r['bucket'], time() - 3600]));
+    }
 }

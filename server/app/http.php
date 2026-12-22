@@ -6,6 +6,7 @@ ini_set('display_errors', '0');
 error_reporting(E_ALL);
 require __DIR__ . '/db.php';
 require __DIR__ . '/game.php';
+require __DIR__ . '/check.php';
 
 // Ошибка, текст которой можно показать игроку.
 final class Refusal extends Exception
@@ -41,7 +42,7 @@ function handle(): void
         return;
     }
     if ($method === 'GET') {
-        limit('page', 60, 60);
+        limit('page', 20, 60);
         status_page();
         return;
     }
@@ -81,19 +82,28 @@ function flag_image(): void
 // Страница для проверки в браузере: всё ли настроено. Паролей и имён не показывает.
 function status_page(): void
 {
-    $rows = [['PHP ' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION, PHP_VERSION_ID >= 80000, 'Выбери для сайта PHP 8.1 или новее']];
+    $rows = [['PHP ' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION, PHP_VERSION_ID >= 80100, 'Выбери для сайта PHP 8.1 или новее']];
+    $lack = array_filter(['pdo_mysql', 'mysqlnd', 'mbstring', 'json'], fn ($x) => !extension_loaded($x));
+    $rows[] = ['Расширения PHP', !$lack, 'Не хватает: ' . implode(', ', $lack) . '. Включи их в настройках PHP или спроси поддержку'];
     $rows[] = ['Файлы приложения на месте', count(countries()) === 195 && is_file(flags_dir() . '/fr.svg'), 'Загрузи папку app целиком'];
-    $db = false;
+    $db = $game = false;
+    $version = null;
     try {
         db();
         schema();
         db()->query('SELECT COUNT(*) FROM duel_rooms');
         sweep(true);
         $db = true;
+        $version = database_version();
+        trial_game();
+        $game = true;
     } catch (Throwable $e) {
-        error_log('duel: база: ' . get_class($e) . ' ' . $e->getCode());
+        // своё сообщение без данных подключения, у ошибок базы — только номер
+        error_log('duel: проверка: ' . get_class($e) . ' ' . $e->getCode() . ' ' . ($e instanceof PDOException ? ($e->errorInfo[1] ?? '') : $e->getMessage()));
     }
     $rows[] = ['База данных отвечает', $db, 'Проверь config.php: имя базы, пользователя и пароль'];
+    if ($version) $rows[] = [$version[0], $version[1], 'Нужна MySQL 5.7 или MariaDB 10.3 и новее'];
+    if ($db) $rows[] = ['Пробная игра прошла', $game, 'Пришли мне снимок этой страницы, паролей на ней нет'];
     $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || ($_SERVER['SERVER_PORT'] ?? '') === '443';
     $rows[] = ['HTTPS', $https, 'Открой эту страницу по адресу с https://'];
     $good = !in_array(false, array_column($rows, 1), true);

@@ -137,6 +137,12 @@ function make_questions(array $s, array $prev): array
 
 function in_room(string $code, callable $work)
 {
+    return retry(fn () => in_room_once($code, $work));
+}
+
+// Первый запрос берёт блокировку комнаты, поэтому всё прочитанное после него свежее при любом уровне изоляции.
+function in_room_once(string $code, callable $work)
+{
     db()->beginTransaction();
     try {
         $row = sql('SELECT * FROM duel_rooms WHERE code = ? AND created_at > ? FOR UPDATE', [$code, now_ms() - ROOM_LIFE])->fetch();
@@ -325,6 +331,11 @@ function act(array $in): array
     if (!is_string($token) || !preg_match('/^[a-f0-9]{32}$/', $token)) throw new Refusal('token', 'Ты не в этой комнате.', 403);
     if (!in_array($do, ['poll', 'ready', 'answer', 'settings', 'finish', 'leave'], true)) throw new Refusal('do', 'Непонятный запрос.');
     sweep();
+    return play($do, $code, $token, $in);
+}
+
+function play(string $do, string $code, string $token, array $in): array
+{
     return in_room($code, function (array &$room) use ($do, $in, $token) {
         $me = 0;
         foreach ($room['players'] as $slot => $p) if (hash_equals($p['token'], hash('sha256', $token))) $me = $slot;
@@ -364,6 +375,12 @@ function act_create(array $in): array
     $name = clean_name($in['name'] ?? null);
     $settings = clean_settings($in['settings'] ?? null);
     sweep(true);
+    [$code, $token] = new_room($name, $settings);
+    return in_room($code, fn (array $room) => ['token' => $token] + view($room, 1, now_ms()));
+}
+
+function new_room(string $name, array $settings): array
+{
     for ($try = 0; ; $try++) {
         $code = '';
         for ($i = 0; $i < 6; $i++) $code .= LETTERS[random_int(0, strlen(LETTERS) - 1)];
@@ -375,13 +392,17 @@ function act_create(array $in): array
         }
     }
     [$token] = add_player((int) db()->lastInsertId(), 1, $name);
-    return in_room($code, fn (array $room) => ['token' => $token] + view($room, 1, now_ms()));
+    return [$code, $token];
 }
 
 function act_join(string $code, array $in): array
 {
     limit('join', 30, 60);
-    $name = clean_name($in['name'] ?? null);
+    return join_room($code, clean_name($in['name'] ?? null));
+}
+
+function join_room(string $code, string $name): array
+{
     return in_room($code, function (array &$room) use ($name) {
         if ($room['state'] === 'closed') throw new Refusal('closed', 'Создатель закрыл эту комнату. Попроси новую ссылку.', 410);
         $second = $room['players'][2] ?? null;

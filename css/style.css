@@ -172,10 +172,10 @@ body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh -
 #game-note{max-width:640px;margin:12px auto 0}
 
 /* дуэль */
-#duel{flex:1;display:flex;flex-direction:column}
-#duel .in{flex:1;display:flex;flex-direction:column;width:100%}
-#duel h3{font:700 14px/1.2 Osw,sans-serif;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 6px;color:var(--olive);display:flex;justify-content:space-between;gap:8px}
-#duel h3 em{font:italic 13px Georgia,serif;text-transform:none;letter-spacing:0;color:var(--ink)}
+#duel:not([hidden]),#blitz:not([hidden]),#foes:not([hidden]){flex:1;display:flex;flex-direction:column}
+:is(#duel,#blitz,#foes) .in{flex:1;display:flex;flex-direction:column;width:100%}
+:is(#duel,#blitz,#foes) h3{font:700 14px/1.2 Osw,sans-serif;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 6px;color:var(--olive);display:flex;justify-content:space-between;gap:8px}
+:is(#duel,#blitz,#foes) h3 em{font:italic 13px Georgia,serif;text-transform:none;letter-spacing:0;color:var(--ink)}
 .seg{display:flex;border:2px solid var(--ink)}
 .seg button{flex:1 1 auto;border:0;border-right:2px solid var(--ink);background:none;min-height:44px;padding:4px 5px;font-size:13px;font-weight:500}
 .seg button:last-child{border:0}
@@ -186,7 +186,7 @@ body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh -
 .preset button{border:2px solid var(--ink);background:var(--paper2);padding:7px 2px;font-weight:700;min-height:58px;box-shadow:3px 3px 0 var(--ink)}
 .preset .on{background:var(--gold)}
 .preset small{display:block;font:italic 11px/1.2 Georgia,serif;text-transform:none;letter-spacing:0}
-#duel .chips{margin:0}#duel .chips button{min-height:44px}
+:is(#duel,#blitz,#foes) .chips{margin:0}:is(#duel,#blitz,#foes) .chips button{min-height:44px}
 .own{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:14px}
 .field{display:block;width:100%;min-height:50px;padding:8px 12px;border:2px solid var(--ink);border-radius:0;background:var(--paper2);color:var(--ink);font:18px Georgia,serif}
 .own .field{width:90px;flex:none}
@@ -205,11 +205,11 @@ body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh -
 .vs .mid{font:500 13px/1.3 Osw,sans-serif;text-align:center;text-transform:uppercase}
 .time{height:12px;background:var(--paper2);border-bottom:2px solid var(--ink)}
 .time b{display:block;height:100%;width:0;background:var(--red)}
-#duel .post{margin-top:10px}
-#duel .post img{width:auto;height:min(26vh,230px,56vw)}
-#duel .post.low img{height:min(17vh,150px,40vw)}
-#duel .in .q{margin:14px 0 8px}
-#duel .opt.mine{background:var(--gold)}
+:is(#duel,#blitz,#foes) .post{margin-top:10px}
+:is(#duel,#blitz,#foes) .post img{width:auto;height:min(26vh,230px,56vw)}
+:is(#duel,#blitz,#foes) .post.low img{height:min(17vh,150px,40vw)}
+:is(#duel,#blitz,#foes) .in .q{margin:14px 0 8px}
+:is(#duel,#blitz,#foes) .opt.mine{background:var(--gold)}
 .who{font:700 11px/1 Osw,sans-serif;text-transform:uppercase;border:1.5px solid currentColor;padding:4px 6px;border-radius:3px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .opt .who{flex:none}
 .flagopts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
@@ -227,3 +227,9 @@ body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh -
 .res b{display:block;font:700 34px/1.1 Osw,sans-serif}.res span{font:700 15px Osw,sans-serif;text-transform:uppercase;overflow-wrap:anywhere}.res small{display:block;font-size:12px;font-style:italic}
 .err{display:flex;gap:10px;align-items:center;border-bottom:1.5px dashed var(--ink);padding:7px 0;font-size:14px;line-height:1.3}
 .err img{flex:none;width:46px;border:1px solid var(--ink)}
+
+/* серия дней, блиц, враги */
+.streak{text-align:center;font-style:italic;margin:12px 0 0}
+.streak b{font:700 18px Osw,sans-serif;text-transform:uppercase;color:var(--red)}
+.big3.score{margin:6px 0 0}
+.foe{justify-content:space-between}.foe>div{flex:1;min-width:0}.foe>span{flex:none;font:700 13px Osw,sans-serif;text-transform:uppercase;color:var(--red)}

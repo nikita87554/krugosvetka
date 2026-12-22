@@ -7,7 +7,9 @@ const App = (() => {
     // place — карточка, на которой остановились, отдельно для каждого режима и части света
     learn: { flags: [], capitals: [], both: [] }, place: { flags: {}, capitals: {}, both: {} },
     // missed — ошибки в играх в странах, которые ещё не учил: { код: когда }. В «Повторить» они начинаются с картины
-    missed: { flags: {}, capitals: {}, both: {} } });
+    missed: { flags: {}, capitals: {}, both: {} },
+    // рекорды блица: { часть света: верных ответов }
+    blitz: { flags: {}, capitals: {}, both: {} } });
   const ASK = [
     { id: 'choice', name: '4 варианта', note: 'Всегда четыре варианта. Страны на карте остаются бледными: для ярких цветов нужен ответ без вариантов.' },
     { id: 'self', name: 'Вспоминать самому', note: 'Без вариантов: вспоминаешь, открываешь ответ и ставишь оценку.' },
@@ -49,6 +51,7 @@ const App = (() => {
     delete base.settings.batch;
     for (const m of MODES) {
       for (const [code, t] of Object.entries(data.missed?.[m.id] || {})) if (BY_CODE[code] && !base.progress[m.id][code] && t > 0) base.missed[m.id][code] = +t;
+      for (const [z, n] of Object.entries(data.blitz?.[m.id] || {})) if (Object.hasOwn(MAP.views, z) && Number.isInteger(n) && n > 0) base.blitz[m.id][z] = n;
       const list = data.learn?.[m.id], place = data.place?.[m.id];
       for (const x of Array.isArray(list) ? list : []) {
         if (BY_CODE[x?.c] && !base.progress[m.id][x.c] && !base.learn[m.id].some((y) => y.c === x.c)) base.learn[m.id].push({ c: x.c, w: +x.w || 0, t: +x.t || 0 });
@@ -91,6 +94,27 @@ const App = (() => {
 
   // ---------- главный экран ----------
 
+  // Дни подряд хотя бы с одним занятием. День начинается в 4 утра.
+  const dayOf = (t) => new Date(t - 4 * 3600 * 1000).toLocaleDateString('sv');
+  function streak(now = Date.now()) {
+    const days = [...new Set(state.days.map((d) => Date.parse(d) / 86400000).filter(Number.isInteger))].sort((a, b) => a - b);
+    const today = Date.parse(dayOf(now)) / 86400000;
+    let best = 0, n = 0;
+    days.forEach((d, i) => { n = d === days[i - 1] + 1 ? n + 1 : 1; best = Math.max(best, n); });
+    const last = days.at(-1);
+    return { now: last >= today - 1 ? n : 0, best, today: last >= today };
+  }
+  function renderStreak() {
+    const s = streak(), el = $('#streak'), days = (n) => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
+    el.hidden = !s.now;
+    el.innerHTML = `<b>${days(s.now)}</b> подряд${s.best > s.now ? ` · рекорд ${s.best}` : ''}${s.today ? '' : '<br>Позанимайся сегодня, чтобы серия не прервалась'}`;
+  }
+
+  // Враги: больше всего ошибок. Побеждён, когда после ошибок страна снова стала яркой.
+  const foes = (m, z) => Object.keys(cards(m)).filter((c) => BY_CODE[c] && inZone(c, z) && cards(m)[c].lapses > 0 && !isLearned(cards(m)[c]))
+    .sort((a, b) => cards(m)[b].lapses - cards(m)[a].lapses || cards(m)[b].lt - cards(m)[a].lt).slice(0, 10);
+  const beaten = (m, z) => Object.keys(cards(m)).filter((c) => BY_CODE[c] && inZone(c, z) && cards(m)[c].lapses > 0 && isLearned(cards(m)[c])).length;
+
   function renderHome() {
     const m = mode(), z = state.settings.zoom;
     const learned = COUNTRIES.filter((c) => isLearned(cards(m)[c.code])).length;
@@ -117,6 +141,8 @@ const App = (() => {
     review.hidden = !passed && !due;
     review.dataset.start = due ? 'review' : 'practice';
     review.innerHTML = (due ? `Повторить: ${due}` : 'Повторить ещё раз') + (small ? `<small>${small}</small>` : '');
+
+    renderStreak();
 
     const has = (f) => zoneList(z).filter((c) => f(cards(m)[c.code])).length;
     const nBright = has(isLearned), nAlmost = has(isAlmost);
@@ -178,7 +204,7 @@ const App = (() => {
   // kind: learn — новые страны, review — по расписанию, practice — просто ещё раз
   function start(kind) {
     if (screen) return;
-    session = { mode: mode(), zone: zone(), kind, item: null, retry: [], seen: new Set(), last: null, count: 0, bright: [] };
+    session = { mode: mode(), zone: zone(), kind, item: null, retry: [], seen: new Set(), last: null, count: 0, bright: [], foes: kind === 'foes' ? foes(mode(), zone()) : [] };
     document.body.classList.add('playing');
     $('#home').hidden = $('.hero').hidden = true;
     $('#session').hidden = false;
@@ -271,6 +297,7 @@ const App = (() => {
       else {
         const other = (x) => !list.some((y) => y.c === x);
         let pool = dueList(s.mode, s.zone).filter(other);
+        if (s.kind === 'foes') pool = s.foes.filter((x) => all[x] && !s.seen.has(x) && other(x));
         if (s.kind === 'practice') {
           const mine = Object.keys(all).filter((x) => BY_CODE[x] && inZone(x, s.zone) && other(x));
           pool = mine.filter((x) => !s.seen.has(x));
@@ -318,6 +345,10 @@ const App = (() => {
     } else if (s.kind === 'review') {
       const rest = new Set([...dueList(s.mode, s.zone), ...s.retry.map((x) => x.c), ...(item && !s.graded ? [item.code] : [])]).size;
       label = `Повторение · осталось ${rest}`;
+      part = s.count / (s.count + rest || 1);
+    } else if (s.kind === 'foes') {
+      const rest = new Set([...s.foes.filter((x) => !s.seen.has(x)), ...s.retry.map((x) => x.c), ...(item && !s.graded ? [item.code] : [])]).size;
+      label = `Мои враги · осталось ${rest}`;
       part = s.count / (s.count + rest || 1);
     } else {
       label = `Повторение · ${s.count + 1}`;
@@ -423,6 +454,10 @@ const App = (() => {
         <p class="center">Новых стран здесь больше нет. Дальше их закрепляют повторы.</p>`,
         `<button class="btn" data-start="${due ? 'review' : 'practice'}">${due ? `Повторить: ${due}` : 'Повторить ещё раз'}</button>${home}`);
     }
+    if (s.kind === 'foes') {
+      return put(`<h2 class="name">Бой окончен!</h2><p class="q">${s.count} ${plural(s.count, 'карточка', 'карточки', 'карточек')}</p>
+        <p class="center">Враг побеждён, когда страна станет яркой на карте.</p>`, `<button class="btn" data-start="foes">Ещё бой</button>${home}`);
+    }
     put(`<h2 class="name">Всё повторено!</h2><p class="q">${s.count} ${plural(s.count, 'карточка', 'карточки', 'карточек')}</p>`,
       `<button class="btn" data-start="practice">Повторять ещё</button>
       ${passed < total ? `<button class="btn" data-start="learn">Учить дальше: ${zoneName(s.zone)}, ${passed} из ${total}</button>` : ''}${home}`);
@@ -480,7 +515,7 @@ const App = (() => {
   }
 
   function markDay() {
-    const day = new Date(Date.now() - 4 * 3600 * 1000).toLocaleDateString('sv');
+    const day = dayOf(Date.now());
     if (!state.days.includes(day)) state.days.push(day);
   }
 
@@ -497,7 +532,7 @@ const App = (() => {
   function miss(m, code, picks = []) {
     const card = cards(m)[code], now = Date.now();
     if (!card) state.missed[m][code] = now;
-    else if (card.due > now) Object.assign(card, { due: now, t: now });
+    else Object.assign(card, { due: Math.min(card.due, now), t: now, lapses: card.lapses + 1 });
     for (const [type, other] of picks) if (other !== code) confuse(type, code, other);
     save();
   }
@@ -698,5 +733,5 @@ const App = (() => {
     busy: () => !!session || !!screen,
     apply: (merged) => { state = merged; write(); if (!session && !screen) renderHome(); },
   });
-  return { open, close, miss, markDay, save, state: () => state };
+  return { open, close, start, miss, markDay, save, state: () => state, mode, zone, zoneList, zoneName, cards, foes, beaten };
 })();

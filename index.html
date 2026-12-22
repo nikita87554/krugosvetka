@@ -31,9 +31,10 @@
     <button id="update" class="btn" hidden>Вышла новая версия<small>нажми, чтобы обновить, прогресс останется</small></button>
     <nav id="tabs" class="tabs"></nav>
     <div id="chips" class="chips" role="group" aria-label="Что учить"></div>
+    <p id="streak" class="streak" hidden></p>
     <button id="study" class="btn main study" data-start="learn"></button>
     <button id="review" class="btn review" data-start="review" hidden></button>
-    <div class="games"><button id="duel-open" class="btn" hidden>Дуэль<small>вдвоём по сети</small></button></div>
+    <div class="games"><button id="blitz-open" class="btn">Блиц<small>60 секунд</small></button><button id="foes-open" class="btn">Мои враги<small>где чаще ошибаюсь</small></button><button id="duel-open" class="btn" hidden>Дуэль<small>вдвоём по сети</small></button></div>
     <p id="game-note" class="warnline" role="status" hidden></p>
     <p class="autosave">Сохраняется автоматически</p>
     <p id="sync-line" class="autosave" role="status" hidden></p>
@@ -81,6 +82,8 @@
     <div id="card-body" class="body narrow"></div>
   </section>
 
+  <section id="blitz" hidden></section>
+  <section id="foes" hidden></section>
   <section id="duel" hidden></section>
 </div>
 
@@ -102,6 +105,7 @@
 <script src="js/merge.js"></script>
 <script src="js/sync.js"></script>
 <script src="js/app.js"></script>
+<script src="js/games.js"></script>
 <script src="js/duel.js"></script>
 <script src="js/pwa.js"></script>
 </body>

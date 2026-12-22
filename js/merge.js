@@ -42,7 +42,7 @@ const joinKeys = (a, b, f) => Object.fromEntries([...new Set([...Object.keys(a),
 
 // Настройки (режим, часть света, способ проверки) у каждого устройства остаются свои.
 function mergeState(mine, other) {
-  const out = { v: 1, settings: mine.settings, progress: {}, learn: {}, place: {}, missed: {}, confused: {}, days: [...new Set([...mine.days, ...other.days])].sort() };
+  const out = { v: 1, settings: mine.settings, progress: {}, learn: {}, place: {}, missed: {}, blitz: {}, confused: {}, days: [...new Set([...mine.days, ...other.days])].sort() };
   for (const { id } of MODES) {
     out.progress[id] = joinKeys(mine.progress[id], other.progress[id], mergeCard);
     const byCode = (list) => Object.fromEntries(list.map((x) => [x.c, x]));
@@ -51,6 +51,7 @@ function mergeState(mine, other) {
       .filter((x) => !out.progress[id][x.c]).sort((x, y) => (x.c < y.c ? -1 : 1));
     out.missed[id] = joinKeys(mine.missed[id], other.missed[id], (a = 0, b = 0) => Math.max(a, b));
     for (const code of Object.keys(out.missed[id])) if (out.progress[id][code]) delete out.missed[id][code];
+    out.blitz[id] = joinKeys(mine.blitz[id], other.blitz[id], (a = 0, b = 0) => Math.max(a, b));
     out.place[id] = joinKeys(mine.place[id], other.place[id], newest);
   }
   for (const type of ['flag', 'capital']) {
@@ -59,4 +60,4 @@ function mergeState(mine, other) {
   return out;
 }
 
-const cloudText = ({ progress, learn, place, missed, confused, days }) => stable({ v: 1, progress, learn, place, missed, confused, days });
+const cloudText = ({ progress, learn, place, missed, blitz, confused, days }) => stable({ v: 1, progress, learn, place, missed, blitz, confused, days });

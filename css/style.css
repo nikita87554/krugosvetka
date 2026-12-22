@@ -105,14 +105,19 @@ button:disabled{opacity:.45;cursor:default}
 .settings details{flex-basis:100%;min-width:0}
 .settings summary{font:700 18px/1.2 Osw,sans-serif;text-transform:uppercase;letter-spacing:.05em;cursor:pointer;padding:10px 0}
 .settings h3{font:700 14px/1.2 Osw,sans-serif;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 6px;color:var(--olive)}
-.settings details>button{margin:4px 6px 4px 0}
 #ask{margin:0;width:100%;max-width:440px}
-.settings #ask button{flex:1 1 auto;min-width:0;border:0;border-right:2px solid var(--ink);background:transparent;padding:6px;min-height:44px;font-size:13px}
+.settings #ask button{margin:0;flex:1 1 auto;min-width:0;border:0;border-right:2px solid var(--ink);background:transparent;padding:6px;min-height:44px;font-size:13px}
 .settings #ask button:last-child{border:0}
 .settings #ask button.on{background:var(--ink);color:var(--paper2)}
 
 .review{max-width:640px;margin:10px auto 0}
 .autosave{margin:12px 0 0;text-align:center;font-size:12px;font-style:italic;opacity:.75}
+#sync-line{margin-top:2px}
+#sync-line.bad{color:var(--red);opacity:1}
+.settings button{margin:4px 6px 4px 0}
+.secret{display:block;width:100%;max-width:440px;min-height:44px;margin:6px 0;padding:8px 12px;border:1.5px solid var(--ink);background:var(--paper2);color:var(--ink);font:16px ui-monospace,monospace;-webkit-text-security:disc}
+.secret:placeholder-shown{-webkit-text-security:none;font:italic 16px Georgia,serif}
+.settings a{color:var(--red);font-weight:700}
 #home>.chips{justify-content:center;margin:12px 0}
 
 /* занятие занимает весь экран, кнопки прижаты к низу */

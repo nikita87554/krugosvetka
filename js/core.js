@@ -44,7 +44,7 @@ function dueInDays(now, days) {
 // recalled — ответ дан без вариантов
 function schedule(card, grade, now, recalled) {
   // Первая проверка новой карточки: успех лишь ставит её в очередь на 10 минут.
-  if (!card) return { step: 0, top: 0, lapses: 0, due: now + TEN_MIN, paint: 0 };
+  if (!card) return { step: 0, top: 0, lapses: 0, due: now + TEN_MIN, paint: 0, t: now, lt: 0 };
   let step = card.step;
   if (grade === AGAIN) step = 0;
   else if (grade === GOOD) step = Math.min(step + 1, DAYS.length - 1);
@@ -57,6 +57,8 @@ function schedule(card, grade, now, recalled) {
     lapses: (card.lapses || 0) + (grade === AGAIN ? 1 : 0),
     due: step === 0 ? now + TEN_MIN : dueInDays(now, DAYS[step]),
     paint,
+    t: now,
+    lt: grade === AGAIN ? now : card.lt || 0,
   };
 }
 

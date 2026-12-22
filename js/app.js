@@ -30,7 +30,7 @@
       for (const [code, c] of Object.entries(data.progress[m.id] || {})) {
         const ok = c && Number.isInteger(c.step) && c.step >= 0 && c.step < DAYS.length && Number.isFinite(c.due);
         const paint = ok && ([0, 1, 2].includes(c.paint) ? c.paint : oldPaint(c));
-        if (ok && /^[a-z]{2}$/.test(code)) base.progress[m.id][code] = { step: c.step, top: +c.top || c.step, lapses: +c.lapses || 0, due: c.due, paint };
+        if (ok && /^[a-z]{2}$/.test(code)) base.progress[m.id][code] = withTimes({ step: c.step, top: +c.top || c.step, lapses: +c.lapses || 0, due: c.due, paint }, c);
       }
     }
     for (const type of ['flag', 'capital']) {
@@ -47,9 +47,10 @@
     for (const m of MODES) {
       const list = data.learn?.[m.id], place = data.place?.[m.id];
       for (const x of Array.isArray(list) ? list : []) {
-        if (BY_CODE[x?.c] && !base.progress[m.id][x.c] && !base.learn[m.id].some((y) => y.c === x.c)) base.learn[m.id].push({ c: x.c, w: +x.w || 0 });
+        if (BY_CODE[x?.c] && !base.progress[m.id][x.c] && !base.learn[m.id].some((y) => y.c === x.c)) base.learn[m.id].push({ c: x.c, w: +x.w || 0, t: +x.t || 0 });
       }
       for (const [key, x] of Object.entries(place && typeof place === 'object' ? place : {})) {
+        if (x?.t && !x.item) base.place[m.id][key] = { t: x.t };   // здесь дошли до конца
         const parts = Object.values(x?.item?.options || {});
         if (BY_CODE[x?.item?.code] && parts.every((o) => Array.isArray(o) && o.every((code) => BY_CODE[code]))) base.place[m.id][key] = x;
       }
@@ -57,7 +58,16 @@
     if (Array.isArray(data.days)) base.days = data.days.filter((d) => typeof d === 'string');
     return base;
   }
+  function withTimes(card, old) {
+    card.t = Number.isFinite(old.t) ? old.t : guessTime(card);
+    card.lt = Number.isFinite(old.lt) ? old.lt : card.step === 0 && card.lapses ? card.t : 0;
+    return card;
+  }
   function save() {
+    write();
+    Sync.changed();
+  }
+  function write() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch { $('#warn').hidden = false; }
   }
@@ -87,11 +97,11 @@
       `<button data-zoom="${id}" class="${z === id ? 'on' : ''}" aria-pressed="${z === id}">${zoneName(id)} (${zoneList(id).length})</button>`).join('');
 
     const total = zoneList(z).length, passed = passedCount(m, z);
-    const started = passed || state.learn[m].some((x) => inZone(x.c, z)) || state.place[m][z];
+    const started = passed || state.learn[m].some((x) => inZone(x.c, z)) || state.place[m][z]?.item;
     const study = $('#study');
     study.disabled = passed === total;
     study.textContent = passed === total ? `${zoneName(z)}: пройдено ${total} из ${total}`
-      : started ? `Продолжить: ${zoneName(z)}, ${passed} из ${total}` : `Начать: ${zoneName(z)}`;
+      : started ? `Продолжить: ${zoneName(z)}, ${passed}\u00a0из\u00a0${total}` : `Начать: ${zoneName(z)}`;
 
     // повторы живут отдельно и не мешают идти дальше
     const due = dueList(m, z).length, elsewhere = dueList(m).length - due;
@@ -179,6 +189,7 @@
     renderHome();
     window.scrollTo(0, 0);
     WorldMap.celebrate(bright);
+    Sync.now();
   }
 
   // то, что живёт только пока показана текущая карточка
@@ -205,14 +216,14 @@
   function remember() {
     const s = session, key = slot();
     if (!key) return;
-    if (s.item) state.place[s.mode][key] = { item: s.item, retry: s.retry, how: state.settings.ask, ...Object.fromEntries(PLACE.map((k) => [k, s[k]])) };
-    else delete state.place[s.mode][key];
+    if (s.item) state.place[s.mode][key] = { t: Date.now(), item: s.item, retry: s.retry, how: state.settings.ask, ...Object.fromEntries(PLACE.map((k) => [k, s[k]])) };
+    else state.place[s.mode][key] = { t: Date.now() };
     save();
   }
 
   function resume() {
     const s = session, p = slot() && state.place[s.mode][slot()];
-    if (!p) return false;
+    if (!p?.item) return false;
     const { item } = p, card = cards(s.mode)[item.code];
     if (Array.isArray(p.retry)) s.retry = p.retry.filter((x) => cards(s.mode)[x?.c]);
     if (!p.graded) {
@@ -237,7 +248,7 @@
   }
   function putBack(list, code, near = list) {
     const w = gap(near.filter((x) => x.c !== code)), old = list.find((x) => x.c === code);
-    if (old) old.w = w; else list.push({ c: code, w });
+    if (old) Object.assign(old, { w, t: Date.now() }); else list.push({ c: code, w, t: Date.now() });
   }
 
   function pickNext() {
@@ -412,7 +423,7 @@
   function advance() {
     const s = session, item = current();
     if (!item) return;
-    if (item.kind === 'intro') {
+    if (item.kind === 'intro' && !cards(s.mode)[item.code]) {   // могли пройти на другом устройстве
       const list = state.learn[s.mode];
       putBack(list, item.code, list.filter((x) => inZone(x.c, s.zone)));
     }
@@ -435,6 +446,8 @@
   function grade(value, recalled) {
     const s = session, item = current();
     const all = cards(s.mode), card = all[item.code], now = Date.now();
+    // пока шла карточка, эту страну прошли на другом устройстве
+    if (item.kind === 'check' && card) Object.assign(item, { kind: 'review', extra: true });
     if (item.kind === 'check') {
       // новая страна считается пройденной только после верного ответа
       const list = state.learn[s.mode];
@@ -444,7 +457,7 @@
         state.learn[s.mode] = list.filter((x) => x.c !== item.code);
       }
     } else if (value === AGAIN) {
-      all[item.code] = item.repeat ? { ...card, due: now + TEN_MIN } : schedule(card, AGAIN, now);
+      all[item.code] = item.repeat ? { ...card, due: now + TEN_MIN, t: now, lt: now } : schedule(card, AGAIN, now);
       putBack(s.retry, item.code);
     } else {
       // повтор ошибки и повторение раньше срока расписание не двигают
@@ -568,7 +581,7 @@
       return;
     }
     const size = (s) => MODES.reduce((n, m) => n + Object.keys(s.progress[m.id]).length, 0);
-    box.innerHTML = `<p class="warnline">Заменить прогресс на этом устройстве (${size(state)} карточек) прогрессом из файла (${size(incoming)})?</p>
+    box.innerHTML = `<p class="warnline">Заменить прогресс на этом устройстве (${size(state)} карточек) прогрессом из файла (${size(incoming)})?${Sync.on() ? ' Синхронизация включена, поэтому он объединится с тем, что в облаке.' : ''}</p>
       <button class="btn" data-act="import-yes">Заменить</button><button class="btn" data-act="import-no">Отмена</button>`;
   }
 
@@ -594,7 +607,7 @@
     else if (act === 'home') endSession();
     else if (act === 'close') closePopup();
     else if (act === 'reveal') { popup.shown = true; renderPopup(); }
-    else if (act === 'import-yes') { state = incoming; save(); $('#import-box').innerHTML = '<p class="fine">Прогресс загружен.</p>'; renderHome(); }
+    else if (act === 'import-yes') { state = incoming; save(); $('#import-box').innerHTML = '<p class="fine">Прогресс загружен.</p>'; renderHome(); Sync.now(); }
     else if (act === 'import-no') $('#import-box').innerHTML = '';
   });
 
@@ -629,4 +642,10 @@
   $('#total').textContent = COUNTRIES.length;
   WorldMap.init($('#map'), openPopup);
   renderHome();
+  Sync.init({
+    read: () => state,
+    parse: normalize,
+    busy: () => !!session,
+    apply: (merged) => { state = merged; write(); if (!session) renderHome(); },
+  });
 })();

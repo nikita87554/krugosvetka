@@ -4,9 +4,9 @@
 const Sync = (() => {
   const REPO = 'nikita87554/krugosvetka-progress', FILE = 'progress.json';
   const API = `https://api.github.com/repos/${REPO}`;
-  const KEY = 'krugosvetka.key', INFO = 'krugosvetka.sync';
+  const KEY = 'krugosvetka.key', UNTIL = 'krugosvetka.key-until', INFO = 'krugosvetka.sync';
   const $ = (s) => document.querySelector(s);
-  const MIN = 60000;
+  const MIN = 60000, WARN_DAYS = 7;
 
   let app = null, running = null, again = false, lastTry = 0;
   let info = { at: 0, dirty: true, error: '' };
@@ -14,6 +14,18 @@ const Sync = (() => {
 
   const key = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
   const keep = () => { try { localStorage.setItem(INFO, JSON.stringify(info)); } catch { /* не страшно */ } };
+
+  // ---------- срок ключа ----------
+  // GitHub не сообщает его приложению, поэтому дату один раз вводит человек.
+
+  const until = () => { try { return localStorage.getItem(UNTIL) || ''; } catch { return ''; } };
+  const parts = (date) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(date); return m && [+m[1], m[2] - 1, +m[3]]; };
+  // целые календарные дни от сегодня, без ошибок из-за времени суток и перевода часов
+  function daysLeft(date = until()) {
+    const p = parts(date), now = new Date();
+    return p ? Math.round((Date.UTC(...p) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000) : null;
+  }
+  const dateText = (date) => new Date(...parts(date)).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
 
   // retry — само пройдёт, иначе нужен человек
   class Trouble extends Error { constructor(text, retry) { super(text); this.retry = retry; } }
@@ -102,18 +114,22 @@ const Sync = (() => {
     if (!secret) return say('Вставь ключ в поле выше.');
     if (/^gh[a-z]_/.test(secret)) return say('Это ключ, который открывает все репозитории. Нужен Fine-grained, он начинается с github_pat_.');
     if (!/^github_pat_\w{20,}$/.test(secret)) return say('Не похоже на ключ: он начинается с github_pat_. Скопируй его целиком.');
+    const date = $('#sync-until-new').value;
+    if (!parts(date)) return say('Укажи, до какого числа действует ключ.');
+    if (daysLeft(date) < 0) return say('Эта дата уже прошла. Проверь срок ключа.');
     say('Проверяю ключ…');
     try { await checkRepo(secret); } catch (e) { return say((e instanceof Trouble ? e.message : 'Не получилось проверить ключ') + '.'); }
     if (running) await running;
     if (!await run(secret, true)) { const text = info.error; if (!key()) info.error = ''; paint(); return say(text + '. Ключ не сохранил.'); }
-    try { localStorage.setItem(KEY, secret); } catch { return say('Браузер не даёт сохранить ключ.'); }
-    input.value = '';
+    try { localStorage.setItem(KEY, secret); localStorage.setItem(UNTIL, date); } catch { return say('Браузер не даёт сохранить ключ.'); }
+    input.value = $('#sync-until-new').value = '';
     say('');
     paint();
   }
 
   function disconnect() {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(UNTIL);
     info = { at: 0, dirty: true, error: '' };
     keep(); paint();
   }
@@ -129,8 +145,20 @@ const Sync = (() => {
   }
 
   function paint() {
-    const on = !!key(), line = $('#sync-line');
-    $('#sync-off').hidden = on && !(info.error && !info.retry);   // ключ истёк — можно сразу вставить новый
+    const on = !!key(), line = $('#sync-line'), broken = !!info.error && !info.retry;
+    const date = until(), left = daysLeft(), soon = on && left !== null && left <= WARN_DAYS;
+    const field = $('#sync-until'), warn = $('#key-warn');
+    if (document.activeElement !== field) field.value = date;
+    $('#sync-days').textContent = left === null ? 'Укажи дату, чтобы я напомнил за 7 дней до конца.' : left < 0 ? 'Срок закончился.' : left === 0 ? 'Последний день.' : `Осталось ${left} ${plural(left, 'день', 'дня', 'дней')}.`;
+    // если GitHub уже отказал ключу, об этом говорит строка синхронизации
+    warn.hidden = !on || broken || !(soon || left === null);
+    if (!warn.hidden) {
+      const what = left === null ? 'Укажи срок ключа GitHub в «Настройки → Синхронизация», и я напомню за 7 дней до конца.'
+        : left < 0 ? `Срок ключа GitHub закончился ${dateText(date)}.`
+        : left === 0 ? 'Ключ GitHub заканчивается сегодня.' : `Ключ GitHub закончится через ${left} ${plural(left, 'день', 'дня', 'дней')}, ${dateText(date)}.`;
+      warn.textContent = what + (left === null ? '' : ' Создай новый и вставь его в «Настройки → Синхронизация». Прогресс не пропадёт.');
+    }
+    $('#sync-off').hidden = on && !broken && !soon;   // ключ истёк — можно сразу вставить новый
     $('#sync-on').hidden = !on;
     line.hidden = !on;
     const past = info.at ? `Синхронизировано ${ago(info.at)}` : 'Ещё не синхронизировано';
@@ -139,7 +167,7 @@ const Sync = (() => {
     else if (info.error) text = `${info.error}. ${past}`;
     else if (running && !info.at) text = 'Синхронизирую…';
     line.textContent = text;
-    line.classList.toggle('bad', !!info.error && !info.retry);
+    line.classList.toggle('bad', broken);
     $('#sync-state').textContent = text;
   }
 
@@ -156,6 +184,11 @@ const Sync = (() => {
     app = hooks;
     $('#sync-connect').addEventListener('click', connect);
     $('#sync-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
+    $('#sync-until').addEventListener('change', (e) => {
+      if (!parts(e.target.value)) return;
+      try { localStorage.setItem(UNTIL, e.target.value); } catch { /* не страшно */ }
+      paint();
+    });
     $('#sync-now').addEventListener('click', () => run());
     $('#sync-disconnect').addEventListener('click', disconnect);
     window.addEventListener('online', () => run());

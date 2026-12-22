@@ -118,6 +118,9 @@ button:disabled{opacity:.45;cursor:default}
 .secret{display:block;width:100%;max-width:440px;min-height:44px;margin:6px 0;padding:8px 12px;border:1.5px solid var(--ink);background:var(--paper2);color:var(--ink);font:16px ui-monospace,monospace;-webkit-text-security:disc}
 .secret:placeholder-shown{-webkit-text-security:none;font:italic 16px Georgia,serif}
 .settings a{color:var(--red);font-weight:700}
+#key-warn{margin-bottom:14px}
+.until{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:8px 0}
+.until input{min-height:44px;min-width:150px;padding:6px 10px;border:1.5px solid var(--ink);background:var(--paper2);color:var(--ink);font:16px Georgia,serif}
 #home>.chips{justify-content:center;margin:12px 0}
 
 /* занятие занимает весь экран, кнопки прижаты к низу */

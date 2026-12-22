@@ -26,6 +26,7 @@
   </header>
 
   <main id="home" class="body">
+    <p id="key-warn" class="warnline" role="status" hidden></p>
     <p id="warn" class="warnline" hidden>Браузер не даёт сохранить прогресс. Выйди из частного режима.</p>
     <button id="update" class="btn" hidden>Вышла новая версия<small>нажми, чтобы обновить, прогресс останется</small></button>
     <nav id="tabs" class="tabs"></nav>
@@ -50,11 +51,15 @@
           <p class="fine">Прогресс на компьютере и телефоне будет объединяться сам. Нужен ключ GitHub, он останется только на этом устройстве.</p>
           <p><a href="https://github.com/settings/personal-access-tokens/new?name=krugosvetka&amp;description=krugosvetka-progress&amp;target_name=nikita87554&amp;expires_in=366&amp;contents=write" target="_blank" rel="noopener noreferrer">Создать ключ на GitHub</a></p>
           <input id="sync-key" class="secret" type="text" placeholder="Вставь ключ github_pat_…" aria-label="Ключ GitHub" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+          <label class="until">Ключ действует до <input id="sync-until-new" type="date"></label>
+          <p class="fine">Эту дату GitHub показывает рядом с ключом (Expires on). За 7 дней до неё приложение напомнит.</p>
           <button id="sync-connect">Подключить</button>
           <p id="sync-result" class="fine" role="status"></p>
         </div>
         <div id="sync-on" hidden>
           <p id="sync-state" class="fine"></p>
+          <label class="until">Ключ действует до <input id="sync-until" type="date"></label>
+          <p id="sync-days" class="fine"></p>
           <button id="sync-now">Синхронизировать сейчас</button>
           <button id="sync-disconnect">Отключить и удалить ключ</button>
         </div>

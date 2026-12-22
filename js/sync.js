@@ -4,7 +4,7 @@
 const Sync = (() => {
   const REPO = 'nikita87554/krugosvetka-progress', FILE = 'progress.json';
   const API = `https://api.github.com/repos/${REPO}`;
-  const KEY = 'krugosvetka.key', UNTIL = 'krugosvetka.key-until', INFO = 'krugosvetka.sync';
+  const KEY = 'krugosvetka.key', OFF = 'krugosvetka.sync-off', UNTIL = 'krugosvetka.key-until', INFO = 'krugosvetka.sync';
   const $ = (s) => document.querySelector(s);
   const MIN = 60000, WARN_DAYS = 7;
 
@@ -13,6 +13,10 @@ const Sync = (() => {
   try { info = { ...info, ...JSON.parse(localStorage.getItem(INFO)) }; } catch { /* начнём заново */ }
 
   const key = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+  // OFF — прогресс уже перенесён в аккаунт. И пока вошёл чужой аккаунт, его прогресс не должен попасть в этот репозиторий.
+  const off = () => { try { return localStorage.getItem(OFF) === '1'; } catch { return false; } };
+  const paused = () => off() || Account.foreign();
+  const live = () => !!key() && !paused();
   const keep = () => { try { localStorage.setItem(INFO, JSON.stringify(info)); } catch { /* не страшно */ } };
 
   // ---------- срок ключа ----------
@@ -39,7 +43,7 @@ const Sync = (() => {
         signal: AbortSignal.timeout?.(20000),
       });
     } catch { throw new Trouble('Нет связи с GitHub', true); }
-    if (r.status === 401) throw new Trouble('Ключ не подходит или его срок истёк. Создай новый и вставь в «Настройки → Синхронизация»', false);
+    if (r.status === 401) throw new Trouble('Ключ не подходит или его срок истёк. Создай новый и вставь в «Настройки → Синхронизация через GitHub»', false);
     if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')))) throw new Trouble('GitHub просит подождать, повторю сам', true);
     if (r.status === 403) throw new Trouble('Ключу не хватает прав: нужен доступ Contents «Read and write»', false);
     if (r.status >= 500) throw new Trouble('GitHub сейчас не отвечает, повторю сам', true);
@@ -55,6 +59,18 @@ const Sync = (() => {
     if ((await r.json()).private !== true) throw new Trouble('Репозиторий открыт для всех. Сделай его закрытым, тогда включу синхронизацию', false);
   }
 
+  const parse = (data) => {
+    try { return app.parse(JSON.parse(decode(data.content))); }
+    catch { throw new Trouble('Файл прогресса в репозитории повреждён. Ничего не менял, прогресс на этом устройстве цел', false); }
+  };
+  // Только прочитать файл, для переноса в аккаунт.
+  async function peek() {
+    const r = await call(`/contents/${FILE}`);
+    if (r.status !== 404) return parse(await r.json());
+    await checkRepo(key());
+    return null;
+  }
+
   // Скачать, объединить, отправить. Если другое устройство успело раньше — ещё раз.
   async function exchange(secret, force) {
     for (let i = 0; i < 5; i++) {
@@ -64,9 +80,9 @@ const Sync = (() => {
       else {
         const data = await r.json();
         sha = data.sha;
-        try { cloud = app.parse(JSON.parse(decode(data.content))); }
-        catch { throw new Trouble('Файл прогресса в репозитории повреждён. Ничего не менял, прогресс на этом устройстве цел', false); }
+        cloud = parse(data);
       }
+      if (paused() && !force) return;   // пока ждали ответа, прогресс на устройстве мог смениться
       info.dirty = false;   // всё, что изменится после этой строки, уйдёт в следующий раз
       const merged = cloud ? mergeState(app.read(), cloud) : app.read();
       if (cloud) app.apply(merged);
@@ -83,7 +99,7 @@ const Sync = (() => {
   }
 
   async function run(secret = key(), force = false) {
-    if (!secret) return false;
+    if (!secret || (paused() && !force)) return false;
     if (running) { again = true; return running; }
     lastTry = Date.now();
     running = (async () => {
@@ -111,6 +127,7 @@ const Sync = (() => {
   async function connect() {
     const input = $('#sync-key'), out = $('#sync-result'), secret = input.value.trim();
     const say = (text) => { out.textContent = text; };
+    if (Account.foreign()) return say('Сейчас вошёл другой человек. Сначала выйди из его аккаунта.');
     if (!secret) return say('Вставь ключ в поле выше.');
     if (/^gh[a-z]_/.test(secret)) return say('Это ключ, который открывает все репозитории. Нужен Fine-grained, он начинается с github_pat_.');
     if (!/^github_pat_\w{20,}$/.test(secret)) return say('Не похоже на ключ: он начинается с github_pat_. Скопируй его целиком.');
@@ -121,7 +138,7 @@ const Sync = (() => {
     try { await checkRepo(secret); } catch (e) { return say((e instanceof Trouble ? e.message : 'Не получилось проверить ключ') + '.'); }
     if (running) await running;
     if (!await run(secret, true)) { const text = info.error; if (!key()) info.error = ''; paint(); return say(text + '. Ключ не сохранил.'); }
-    try { localStorage.setItem(KEY, secret); localStorage.setItem(UNTIL, date); } catch { return say('Браузер не даёт сохранить ключ.'); }
+    try { localStorage.setItem(KEY, secret); localStorage.setItem(UNTIL, date); localStorage.removeItem(OFF); } catch { return say('Браузер не даёт сохранить ключ.'); }
     input.value = $('#sync-until-new').value = '';
     say('');
     paint();
@@ -130,6 +147,7 @@ const Sync = (() => {
   function disconnect() {
     localStorage.removeItem(KEY);
     localStorage.removeItem(UNTIL);
+    localStorage.removeItem(OFF);
     info = { at: 0, dirty: true, error: '' };
     keep(); paint();
   }
@@ -145,7 +163,7 @@ const Sync = (() => {
   }
 
   function paint() {
-    const on = !!key(), line = $('#sync-line'), broken = !!info.error && !info.retry;
+    const on = live(), line = $('#sync-line'), broken = !!info.error && !info.retry;
     const date = until(), left = daysLeft(), soon = on && left !== null && left <= WARN_DAYS;
     const field = $('#sync-until'), warn = $('#key-warn');
     if (document.activeElement !== field) field.value = date;
@@ -153,12 +171,15 @@ const Sync = (() => {
     // если GitHub уже отказал ключу, об этом говорит строка синхронизации
     warn.hidden = !on || broken || !(soon || left === null);
     if (!warn.hidden) {
-      const what = left === null ? 'Укажи срок ключа GitHub в «Настройки → Синхронизация», и я напомню за 7 дней до конца.'
+      const what = left === null ? 'Укажи срок ключа GitHub в «Настройки → Синхронизация через GitHub», и я напомню за 7 дней до конца.'
         : left < 0 ? `Срок ключа GitHub закончился ${dateText(date)}.`
         : left === 0 ? 'Ключ GitHub заканчивается сегодня.' : `Ключ GitHub закончится через ${left} ${plural(left, 'день', 'дня', 'дней')}, ${dateText(date)}.`;
-      warn.textContent = what + (left === null ? '' : ' Создай новый и вставь его в «Настройки → Синхронизация». Прогресс не пропадёт.');
+      warn.textContent = what + (left === null ? '' : ' Создай новый и вставь его в «Настройки → Синхронизация через GitHub». Прогресс не пропадёт.');
     }
-    $('#sync-off').hidden = on && !broken && !soon;   // ключ истёк — можно сразу вставить новый
+    $('#sync-moved').hidden = !key() || !paused();
+    $('#sync-moved-text').textContent = off() ? 'Прогресс перенесён в аккаунт, эта синхронизация остановлена. Ключ и файл на GitHub не тронуты.' : 'Остановлена, пока вошёл другой человек. После выхода включится сама.';
+    $('#sync-back').hidden = $('#sync-copy').hidden = !off() || Account.foreign();
+    $('#sync-off').hidden = !!key() && (paused() || (on && !broken && !soon));   // ключ истёк — можно сразу вставить новый
     $('#sync-on').hidden = !on;
     line.hidden = !on;
     const past = info.at ? `Синхронизировано ${ago(info.at)}` : 'Ещё не синхронизировано';
@@ -175,9 +196,16 @@ const Sync = (() => {
 
   function tick() {
     paint();
-    if (!key() || document.hidden || running || !navigator.onLine || (info.error && !info.retry)) return;
+    if (!live() || document.hidden || running || !navigator.onLine || (info.error && !info.retry)) return;
     const quiet = Date.now() - lastTry;
     if (info.dirty ? quiet > (app.busy() ? 3 : 1) * MIN : quiet > 5 * MIN && !app.busy()) run();
+  }
+
+  function pause(yes) {
+    try { yes ? localStorage.setItem(OFF, '1') : localStorage.removeItem(OFF); } catch { return; }
+    info.dirty = true; info.error = '';
+    keep(); paint();
+    if (!yes) run();
   }
 
   function init(hooks) {
@@ -191,6 +219,11 @@ const Sync = (() => {
     });
     $('#sync-now').addEventListener('click', () => run());
     $('#sync-disconnect').addEventListener('click', disconnect);
+    $('#sync-back').addEventListener('click', () => pause(false));
+    $('#sync-copy').addEventListener('click', () => {
+      const copy = JSON.parse(localStorage.getItem('krugosvetka.before-move'));
+      if (copy) app.file(JSON.stringify(copy.state), 'krugosvetka-do-perenosa.json', 'application/json');
+    });
     window.addEventListener('online', () => run());
     window.addEventListener('offline', paint);
     document.addEventListener('visibilitychange', () => {
@@ -204,7 +237,10 @@ const Sync = (() => {
   return {
     init,
     now: () => { run(); },
-    on: () => !!key(),
+    on: live,
+    linked: () => !!key(),
+    off, pause, peek, ago,
+    repaint: () => { paint(); run(); },
     changed: () => { if (!info.dirty) { info.dirty = true; keep(); } },
   };
 })();

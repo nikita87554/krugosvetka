@@ -1,0 +1,18 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Переезд на другой хостинг</title>
+<style>body{font:18px/1.55 Georgia,serif;max-width:720px;margin:30px auto;padding:0 18px;background:#f3e8ca;color:#1f3a4d}h1,h2{line-height:1.2}h2{margin-top:34px;border-top:2px solid;padding-top:14px}code{background:#fbf4df;padding:1px 5px;border:1px solid #1f3a4d55}pre{background:#fbf4df;border:2px solid;padding:10px;overflow:auto}.w{border:2px dashed #b8442c;padding:8px 14px;margin:14px 0}li{margin:7px 0}</style>
+<h1>Переезд на другой хостинг</h1>
+<p>Около часа плюс ожидание адреса. Прогресс не теряется: пока сервер закрыт, он копится на устройствах.</p>
+<h2>1. Подготовь новое место</h2>
+<p>На новом аккаунте хостинга создай сайт и базу и загрузи <code>duel-server.zip</code> по файлу <b>Инструкция.html</b>, шаги 2–5. В <code>config.php</code> впиши новую базу и новый пароль. Пока поставь <code>'closed' => true</code>.</p>
+<h2>2. Останови старый сервер</h2>
+<p>В старом <code>config.php</code> поставь <code>'closed' => true</code>. Теперь в базу ничего не записывается, дуэли и вход временно не работают.</p>
+<h2>3. Перенеси базу</h2>
+<ol><li>На старом месте: phpMyAdmin → база <code>…_duel</code> → «Экспорт» → SQL.</li><li>На новом: phpMyAdmin → новая база, она должна быть пустой → «Импорт» → этот файл.</li></ol>
+<p>Аккаунты, пароли, входы на устройствах и прогресс переедут вместе с базой.</p>
+<h2>4. Переключи адрес</h2>
+<p><b>Проще всего оставить прежний адрес.</b> Направь <code>duel.barefootcomfort.kz</code> на новый хостинг и закажи там сертификат. Приложение менять не нужно.</p>
+<p><b>Если адрес новый,</b> он записан в одном месте: <code>DUEL_SERVER</code> в <code>js/config.js</code>. Напиши мне адрес, я поменяю эту строку, соберу и опубликую приложение.</p>
+<h2>5. Проверь и открой</h2>
+<ol><li>В новом <code>config.php</code> поставь <code>'closed' => false</code>.</li><li>Открой страницу сервера с ключом <code>admin</code>: восемь галочек, соседних папок и чужих баз нет.</li><li>Открой приложение: в аккаунте должно появиться «Сохранено только что».</li></ol>
+<h2>6. Старое место</h2>
+<p>Оставь закрытым на месяц. Потом удали там только папку <code>duel</code> и базу <code>…_duel</code>. Не открывай старый сервер снова: иначе появятся две разные базы.</p></html>

@@ -29,6 +29,7 @@
     <p id="key-warn" class="warnline" role="status" hidden></p>
     <p id="warn" class="warnline" hidden>Браузер не даёт сохранить прогресс. Выйди из частного режима.</p>
     <button id="update" class="btn" hidden>Вышла новая версия<small>нажми, чтобы обновить, прогресс останется</small></button>
+    <button id="account-open" class="acc" hidden></button>
     <nav id="tabs" class="tabs"></nav>
     <div id="chips" class="chips" role="group" aria-label="Что учить"></div>
     <p id="streak" class="streak" hidden></p>
@@ -37,19 +38,25 @@
     <div class="games"><button id="blitz-open" class="btn">Блиц<small>60 секунд</small></button><button id="foes-open" class="btn">Мои враги<small>где чаще ошибаюсь</small></button><button id="duel-open" class="btn" hidden>Дуэль<small>вдвоём по сети</small></button></div>
     <p id="game-note" class="warnline" role="status" hidden></p>
     <p class="autosave">Сохраняется автоматически</p>
+    <p id="account-line" class="autosave" role="status" hidden></p>
     <p id="sync-line" class="autosave" role="status" hidden></p>
     <div class="mapbox"><svg id="map" role="img" aria-label="Карта мира. Нажми на страну, чтобы открыть карточку"></svg></div>
     <div class="legend"><span><i class="l-done"></i>выучено <b id="n-done"></b></span><span><i class="l-almost"></i>почти <b id="n-almost"></b></span><span><i class="l-study"></i>учу <b id="n-study"></b></span><span><i class="l-next"></i>впереди <b id="n-next"></b></span></div>
     <div id="tickets" class="tickets"></div>
     <section class="settings">
       <button id="install" hidden>Установить приложение</button>
-      <div id="ios-install" class="fine" hidden><b>На экран «Домой»:</b> открой эту страницу в Safari, нажми «Поделиться» (в новых iOS она под кнопкой «•••») и выбери «На экран “Домой”». Прогресс у значка хранится отдельно от Safari, перенести его можно через «Настройки → Синхронизация».</div>
+      <div id="ios-install" class="fine" hidden><b>На экран «Домой»:</b> открой эту страницу в Safari, нажми «Поделиться» (в новых iOS она под кнопкой «•••») и выбери «На экран “Домой”». Прогресс у значка хранится отдельно от Safari, чтобы он был и там, и там, войди в аккаунт.</div>
       <details>
         <summary>Настройки</summary>
         <h3>Проверка</h3>
         <div id="ask" class="tabs"></div>
         <p id="ask-note" class="fine"></p>
-        <h3>Синхронизация</h3>
+        <h3>Синхронизация через GitHub</h3>
+        <div id="sync-moved" hidden>
+          <p id="sync-moved-text" class="fine"></p>
+          <button id="sync-copy">Скачать копию до переноса</button>
+          <button id="sync-back">Вернуть GitHub</button>
+        </div>
         <div id="sync-off">
           <p class="fine">Прогресс на компьютере и телефоне будет объединяться сам. Нужен ключ GitHub, он останется только на этом устройстве.</p>
           <p><a href="https://github.com/settings/personal-access-tokens/new?name=krugosvetka&amp;description=krugosvetka-progress&amp;target_name=nikita87554&amp;expires_in=366&amp;contents=write" target="_blank" rel="noopener noreferrer">Создать ключ на GitHub</a></p>
@@ -67,7 +74,7 @@
           <button id="sync-disconnect">Отключить и удалить ключ</button>
         </div>
         <h3>Резервная копия</h3>
-        <p class="fine">Прогресс и так сохраняется сам. Файл нужен, чтобы подстраховаться. Ключа GitHub в нём нет.</p>
+        <p class="fine">Прогресс и так сохраняется сам. Файл нужен, чтобы подстраховаться. Ключа GitHub и входа в аккаунт в нём нет.</p>
         <button id="export">Сохранить прогресс в файл</button>
         <button id="import">Загрузить из файла</button>
         <input id="file" type="file" accept="application/json,.json" hidden>
@@ -85,6 +92,7 @@
   <section id="blitz" hidden></section>
   <section id="foes" hidden></section>
   <section id="duel" hidden></section>
+  <section id="account" hidden></section>
 </div>
 
 <div id="toast" role="status"></div>
@@ -103,6 +111,7 @@
 <script src="js/choices.js"></script>
 <script src="js/map.js"></script>
 <script src="js/merge.js"></script>
+<script src="js/account.js"></script>
 <script src="js/sync.js"></script>
 <script src="js/app.js"></script>
 <script src="js/games.js"></script>

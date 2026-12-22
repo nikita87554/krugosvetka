@@ -48,7 +48,7 @@ const App = (() => {
     if (!ASK.some((a) => a.id === base.settings.ask)) base.settings.ask = 'mix';
     if (!MODES.some((m) => m.id === base.settings.mode)) base.settings.mode = 'flags';
     if (!MAP.views[base.settings.zoom]) base.settings.zoom = 'world';
-    delete base.settings.batch;
+    base.settings = { mode: base.settings.mode, zoom: base.settings.zoom, ask: base.settings.ask, ...(base.settings.t > 0 && { t: +base.settings.t }) };
     for (const m of MODES) {
       for (const [code, t] of Object.entries(data.missed?.[m.id] || {})) if (BY_CODE[code] && !base.progress[m.id][code] && t > 0) base.missed[m.id][code] = +t;
       for (const [z, n] of Object.entries(data.blitz?.[m.id] || {})) if (Object.hasOwn(MAP.views, z) && Number.isInteger(n) && n > 0) base.blitz[m.id][z] = n;
@@ -73,7 +73,16 @@ const App = (() => {
   function save() {
     write();
     Sync.changed();
+    Account.changed();
   }
+  // t — когда меняли настройки: в аккаунте побеждают последние
+  function setting(name, value) {
+    state.settings[name] = value;
+    state.settings.t = Math.max(Date.now(), (state.settings.t || 0) + 1);
+    save();
+    renderHome();
+  }
+  const syncNow = () => { Sync.now(); Account.now(); };
   function write() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch { $('#warn').hidden = false; }
@@ -96,8 +105,8 @@ const App = (() => {
 
   // Дни подряд хотя бы с одним занятием. День начинается в 4 утра.
   const dayOf = (t) => new Date(t - 4 * 3600 * 1000).toLocaleDateString('sv');
-  function streak(now = Date.now()) {
-    const days = [...new Set(state.days.map((d) => Date.parse(d) / 86400000).filter(Number.isInteger))].sort((a, b) => a - b);
+  function streak(now = Date.now(), from = state) {
+    const days = [...new Set(from.days.map((d) => Date.parse(d) / 86400000).filter(Number.isInteger))].sort((a, b) => a - b);
     const today = Date.parse(dayOf(now)) / 86400000;
     let best = 0, n = 0;
     days.forEach((d, i) => { n = d === days[i - 1] + 1 ? n + 1 : 1; best = Math.max(best, n); });
@@ -222,7 +231,7 @@ const App = (() => {
     renderHome();
     window.scrollTo(0, 0);
     WorldMap.celebrate(bright);
-    Sync.now();
+    syncNow();
   }
 
   // то, что живёт только пока показана текущая карточка
@@ -620,21 +629,28 @@ const App = (() => {
 
   // ---------- экспорт и импорт ----------
 
-  function exportData() {
-    const file = new File([JSON.stringify(state)], `krugosvetka-${new Date().toLocaleDateString('sv')}.json`, { type: 'application/json' });
+  const exportData = () => saveFile(JSON.stringify(state), `krugosvetka-${new Date().toLocaleDateString('sv')}.json`, 'application/json');
+  // возвращает, сохранён ли файл: на телефоне «Поделиться» можно закрыть
+  function saveFile(text, name, type) {
+    const file = new File([text], name, { type });
     // на телефоне удобнее системное «Поделиться»: сохранить в Файлы или отправить по AirDrop
     if (matchMedia('(hover:none)').matches && navigator.canShare?.({ files: [file] })) {
-      navigator.share({ files: [file] }).catch(() => {});
-      return;
+      // закрыли окно «Поделиться» — файла нет; не открылось совсем — скачиваем обычным способом
+      return navigator.share({ files: [file] }).then(() => true, (e) => e.name !== 'AbortError' && download(file));
     }
+    return Promise.resolve(download(file));
+  }
+  function download(file) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(file);
     a.download = file.name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return true;
   }
 
   let incoming = null;
+  const size = (s) => MODES.reduce((n, m) => n + Object.keys(s.progress[m.id]).length, 0);
   async function importData(file) {
     const box = $('#import-box');
     try {
@@ -643,8 +659,7 @@ const App = (() => {
       box.innerHTML = '<p class="warnline">Это не файл прогресса «Кругосветки».</p>';
       return;
     }
-    const size = (s) => MODES.reduce((n, m) => n + Object.keys(s.progress[m.id]).length, 0);
-    box.innerHTML = `<p class="warnline">Заменить прогресс на этом устройстве (${size(state)} карточек) прогрессом из файла (${size(incoming)})?${Sync.on() ? ' Синхронизация включена, поэтому он объединится с тем, что в облаке.' : ''}</p>
+    box.innerHTML = `<p class="warnline">Заменить прогресс на этом устройстве (${size(state)} карточек) прогрессом из файла (${size(incoming)})?${Account.on() ? ' Вход в аккаунт выполнен, поэтому он объединится с тем, что в аккаунте.' : Sync.on() ? ' Синхронизация включена, поэтому он объединится с тем, что в облаке.' : ''}</p>
       <button class="btn" data-act="import-yes">Заменить</button><button class="btn" data-act="import-no">Отмена</button>`;
   }
 
@@ -667,7 +682,7 @@ const App = (() => {
     $('#home').hidden = $('.hero').hidden = false;
     renderHome();
     window.scrollTo(0, 0);
-    Sync.now();
+    syncNow();
   }
 
   // ---------- события ----------
@@ -677,9 +692,9 @@ const App = (() => {
     if (e.target.id === 'popup') return closePopup();
     if (!t) return;
     const { mode: m, zoom, grade: mark, act, pick: option, ask, start: kind } = t.dataset;
-    if (m) { state.settings.mode = m; save(); renderHome(); }
-    else if (zoom) { state.settings.zoom = zoom; save(); renderHome(); }
-    else if (ask) { state.settings.ask = ask; save(); renderHome(); }
+    if (m) setting('mode', m);
+    else if (zoom) setting('zoom', zoom);
+    else if (ask) setting('ask', ask);
     else if (mark !== undefined) rate(+mark);
     else if (option !== undefined) pick(+option);
     else if (kind) { if (session) endSession(); start(kind); }
@@ -692,7 +707,7 @@ const App = (() => {
     else if (act === 'home') endSession();
     else if (act === 'close') closePopup();
     else if (act === 'reveal') { popup.shown = true; renderPopup(); }
-    else if (act === 'import-yes') { state = incoming; save(); $('#import-box').innerHTML = '<p class="fine">Прогресс загружен.</p>'; renderHome(); Sync.now(); }
+    else if (act === 'import-yes') { state = incoming; save(); $('#import-box').innerHTML = '<p class="fine">Прогресс загружен.</p>'; renderHome(); syncNow(); }
     else if (act === 'import-no') $('#import-box').innerHTML = '';
   });
 
@@ -727,11 +742,22 @@ const App = (() => {
   $('#total').textContent = COUNTRIES.length;
   WorldMap.init($('#map'), openPopup);
   renderHome();
-  Sync.init({
+  const busy = () => !!session || !!screen;
+  const hooks = {
     read: () => state,
     parse: normalize,
-    busy: () => !!session || !!screen,
-    apply: (merged) => { state = merged; write(); if (!session && !screen) renderHome(); },
-  });
+    busy,
+    // настройки с другого устройства не должны меняться посреди занятия или игры
+    apply: (merged) => { state = busy() ? { ...merged, settings: state.settings } : merged; write(); if (!busy()) renderHome(); },
+    blank: emptyState,
+    replace: (s) => { state = s ? normalize(s) : emptyState(); write(); renderHome(); },
+    stats: (s = state) => ({ cards: size(s), bright: MODES.reduce((n, m) => n + Object.values(s.progress[m.id]).filter(isLearned).length, 0), streak: streak(Date.now(), s).now }),
+    export: exportData,
+    file: saveFile,
+    tell(text) { const t = $('#toast'); t.classList.remove('show'); t.textContent = text; void t.offsetWidth; t.classList.add('show'); },
+    ago: Sync.ago,
+  };
+  Sync.init(hooks);
+  Account.init(hooks);
   return { open, close, start, miss, markDay, save, state: () => state, mode, zone, zoneList, zoneName, cards, foes, beaten };
 })();

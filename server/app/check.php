@@ -41,3 +41,25 @@ function trial_game(): void
     }
     $must((int) sql('SELECT COUNT(*) FROM duel_rooms WHERE code = ?', [$code])->fetchColumn() === 0, 'уборка');
 }
+
+// Пробный аккаунт: вход, запись, столкновение версий, удаление вместе со всеми данными.
+function trial_account(): void
+{
+    $must = function (bool $ok, string $step): void { if (!$ok) throw new RuntimeException("пробный аккаунт: $step"); };
+    $password = bin2hex(random_bytes(8));
+    $a = create_account('Check' . random_int(100000000, 999999999), $password, 'Проверка');
+    try {
+        $me = auth(['token' => $a['token']]);
+        $body = '{"v":1,"progress":{"flags":{"fr":{"step":1,"top":1,"lapses":0,"due":1,"paint":0,"t":1,"lt":0}},"capitals":{},"both":{}},"days":[]}';
+        $push = fn (int $rev) => act_owner(['do' => 'push', 'rev' => $rev, 'body' => $body], $me);
+        $must($push(0) === ['rev' => 1] && $push(1) === ['rev' => 2], 'запись');
+        $must($push(1) === ['conflict' => true] && $push(0) === ['conflict' => true], 'столкновение версий');
+        $must(act_owner(['do' => 'pull'], $me) === ['rev' => 2, 'body' => $body], 'чтение');
+        $must(password_verify($password, $me['pass']), 'пароль');
+        act_owner(['do' => 'delete', 'password' => $password], $me);
+    } finally {
+        sql('DELETE FROM kv_users WHERE id = ?', [$a['id']]);
+    }
+    $left = sql('SELECT (SELECT COUNT(*) FROM kv_tokens WHERE user_id = ?) + (SELECT COUNT(*) FROM kv_progress WHERE user_id = ?)', [$a['id'], $a['id']])->fetchColumn();
+    $must((int) $left === 0, 'удаление');
+}

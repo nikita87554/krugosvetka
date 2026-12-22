@@ -9,13 +9,16 @@ function now_ms(): int
     return (int) floor(microtime(true) * 1000);
 }
 
+final class BadConfig extends RuntimeException {}
+
 function config(): array
 {
     static $config = null;
     if ($config === null) {
         $file = getenv('DUEL_CONFIG') ?: dirname(__DIR__) . '/config.php';
         if (!is_file($file)) throw new RuntimeException('нет config.php');
-        $config = require $file;
+        try { $config = require $file; } catch (ParseError $e) { $config = false; }
+        if (!is_array($config)) { $config = null; throw new BadConfig('опечатка в config.php'); }
     }
     return $config;
 }
@@ -111,13 +114,51 @@ function schema(): void
         n INT NOT NULL,
         PRIMARY KEY (who, bucket),
         KEY slice (slice))' . $end);
+    // Аккаунты. Отдельные таблицы: таблицы дуэлей не меняются, прежняя версия сервера продолжает с ними работать.
+    db()->exec('CREATE TABLE IF NOT EXISTS kv_users (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        nick VARCHAR(16) NOT NULL,
+        nick_key VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL UNIQUE,
+        pass VARCHAR(255) CHARACTER SET ascii NOT NULL,
+        code CHAR(64) CHARACTER SET ascii NOT NULL,
+        created_at BIGINT NOT NULL)' . $end);
+    db()->exec('CREATE TABLE IF NOT EXISTS kv_tokens (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id BIGINT UNSIGNED NOT NULL,
+        hash CHAR(64) CHARACTER SET ascii NOT NULL UNIQUE,
+        device VARCHAR(40) NOT NULL,
+        created_at BIGINT NOT NULL,
+        seen_at BIGINT NOT NULL,
+        KEY user_seen (user_id, seen_at),
+        FOREIGN KEY (user_id) REFERENCES kv_users (id) ON DELETE CASCADE)' . $end);
+    db()->exec('CREATE TABLE IF NOT EXISTS kv_progress (
+        user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+        rev INT NOT NULL,
+        body MEDIUMTEXT NOT NULL,
+        saved_at BIGINT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES kv_users (id) ON DELETE CASCADE)' . $end);
 }
 
-// Не больше $max запросов за $seconds с одного адреса. Сам адрес не храним, только его отпечаток.
+// Адрес посетителя. ip_header нужен, только если хостинг передаёт настоящий адрес в отдельном заголовке.
+// В списке адресов верим последнему: его дописывает сам хостинг, остальные мог придумать посетитель.
+function client_ip(): string
+{
+    $h = config()['ip_header'] ?? '';
+    $ip = $h !== '' ? trim(array_slice(explode(',', (string) ($_SERVER[$h] ?? '')), -1)[0]) : '';
+    return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+}
+
+// Не больше $max запросов за $seconds с одного адреса.
 function limit(string $bucket, int $max, int $seconds): void
 {
+    limit_for(null, $bucket, $max, $seconds);
+}
+
+// То же для любого имени: ника, аккаунта. Сами адреса и имена не храним, только их отпечаток.
+function limit_for(?string $name, string $bucket, int $max, int $seconds): void
+{
     try {
-        $who = substr(hash_hmac('sha256', $_SERVER['REMOTE_ADDR'] ?? '', 'duel' . config()['password']), 0, 32);
+        $who = substr(hash_hmac('sha256', $name ?? client_ip(), 'duel' . config()['password']), 0, 32);
         $slice = intdiv(time(), $seconds) * $seconds;
         retry(fn () => sql('INSERT INTO duel_limits (who, bucket, slice, n) VALUES (?, ?, ?, 1)
              ON DUPLICATE KEY UPDATE n = IF(slice = VALUES(slice), n + 1, 1), slice = VALUES(slice)', [$who, $bucket, $slice]));
@@ -140,7 +181,7 @@ function sweep(bool $always = false): void
     foreach (sql('SELECT id FROM duel_rooms WHERE created_at < ? LIMIT 200', [now_ms() - ROOM_LIFE])->fetchAll() as $r) {
         retry(fn () => sql('DELETE FROM duel_rooms WHERE id = ?', [$r['id']]));
     }
-    foreach (sql('SELECT who, bucket FROM duel_limits WHERE slice < ? LIMIT 500', [time() - 3600])->fetchAll() as $r) {
-        retry(fn () => sql('DELETE FROM duel_limits WHERE who = ? AND bucket = ? AND slice < ?', [$r['who'], $r['bucket'], time() - 3600]));
+    foreach (sql('SELECT who, bucket FROM duel_limits WHERE slice < ? LIMIT 500', [time() - 172800])->fetchAll() as $r) {
+        retry(fn () => sql('DELETE FROM duel_limits WHERE who = ? AND bucket = ? AND slice < ?', [$r['who'], $r['bucket'], time() - 172800]));
     }
 }

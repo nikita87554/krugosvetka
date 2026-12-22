@@ -97,8 +97,6 @@ const Account = (() => {
 
   // ---------- чей прогресс на устройстве ----------
 
-  const empty = (s) => cloudText(s) === cloudText(app.blank());
-
   // mine — прогресс этого устройства идёт в аккаунт; иначе он откладывается и вернётся после выхода
   async function adopt(p, mine) {
     await settle();
@@ -138,12 +136,12 @@ const Account = (() => {
         <p class="fine center">Учиться и играть в дуэли можно и без аккаунта.</p>`);
     },
     register() {
-      const s = app.stats();
+      const has = app.has();
       page('Новый аккаунт', `<form data-form="register"><h2 class="name sm">Создать аккаунт</h2><p class="sub">Почта не нужна</p>
         ${field('nick', 'Ник', '3–16 букв и цифр', 'autocomplete="username" maxlength="16"')}
         ${passField('password', 'Пароль', true, 'от 8 символов')}${passField('repeat', 'Пароль ещё раз', true)}
         ${field('invite', 'Код приглашения', '', 'autocomplete="off" maxlength="60"')}
-        ${empty(app.read()) ? '' : `<div class="box"><b>Прогресс с этого устройства перейдёт в аккаунт</b><br>${cardsText(s.cards)}, серия ${n3(s.streak, 'день', 'дня', 'дней')}</div>`}
+        ${has.length ? `<div class="box"><b>Прогресс с этого устройства перейдёт в аккаунт</b><br>${has.join(', ')}</div>` : ''}
         ${say()}${big('Создать аккаунт')}</form>${btn('login', 'Уже есть аккаунт')}<p class="fine center">Прогресс видишь только ты.</p>`);
     },
     login() {
@@ -168,9 +166,9 @@ const Account = (() => {
         <button type="button" id="code-done" class="btn main big" data-acc="code-done" disabled>Готово</button>`, 'Закрыть');
     },
     whose() {
-      const n = app.stats().cards;
+      const has = [...app.has(), ...(Sync.linked() ? ['подключена синхронизация GitHub'] : [])];
       page('Чей прогресс', `<h2 class="name sm">Чей здесь прогресс?</h2><p class="center">Вход в аккаунт <b>${esc(pending.nick)}</b>.</p>
-        <div class="box"><b>На этом устройстве уже есть прогресс без аккаунта: ${cardsText(n)}${Sync.linked() ? ', и подключена синхронизация GitHub' : ''}.</b></div>
+        <div class="box"><b>На этом устройстве без аккаунта уже есть:</b><br>${has.join(', ')}</div>
         ${say()}${btn('mine', 'Мой, добавить в аккаунт', 'main big')}${btn('not-mine', 'Не мой, не добавлять', 'big', 'вернётся на место, когда выйдешь из аккаунта')}
         <p class="fine center">Так прогресс друга, который зашёл с твоего телефона, не смешается с твоим.</p>`);
     },
@@ -267,7 +265,9 @@ const Account = (() => {
       seen = null; keep();
       return finish();
     }
-    if (!empty(app.read()) || Sync.linked()) { pending = p; return show('whose'); }
+    // GitHub спрашиваем и без карточек: иначе прогресс вошедшего друга ушёл бы в чужой репозиторий
+    if (app.has().length || Sync.linked()) { pending = p; return show('whose'); }
+    app.replace(null);   // место остановки в пустом занятии не должно сбить место из аккаунта
     await adopt(p, true);
     return finish();
   }

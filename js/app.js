@@ -749,7 +749,18 @@ const App = (() => {
     busy,
     // настройки с другого устройства не должны меняться посреди занятия или игры
     apply: (merged) => { state = busy() ? { ...merged, settings: state.settings } : merged; write(); if (!busy()) renderHome(); },
-    blank: emptyState,
+    // что накоплено на устройстве, словами. Открытая, но не отвеченная карточка — ещё не прогресс
+    has() {
+      const n = size(state), days = state.days.length, run = streak().now;
+      const wrong = new Set(MODES.flatMap((m) => Object.keys(state.missed[m.id]))).size;
+      const any = (x) => Object.values(x).some((y) => Object.keys(y).length);
+      return [
+        n && `${n} ${plural(n, 'карточка', 'карточки', 'карточек')}`,
+        run ? `серия ${run} ${plural(run, 'день', 'дня', 'дней')}` : days && `${days} ${plural(days, 'день', 'дня', 'дней')} занятий`,
+        any(state.blitz) && 'рекорды блица',
+        wrong ? `ошибки из игр: ${wrong} ${plural(wrong, 'страна', 'страны', 'стран')}` : !n && any(state.confused) && 'ошибки в «Моих врагах»',
+      ].filter(Boolean);
+    },
     replace: (s) => { state = s ? normalize(s) : emptyState(); write(); renderHome(); },
     stats: (s = state) => ({ cards: size(s), bright: MODES.reduce((n, m) => n + Object.values(s.progress[m.id]).filter(isLearned).length, 0), streak: streak(Date.now(), s).now }),
     export: exportData,

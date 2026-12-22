@@ -70,7 +70,7 @@ button:disabled{opacity:.45;cursor:default}
 #update{margin:0 0 14px;background:var(--gold)}
 
 .top{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--ink);color:var(--paper2);font:500 14px Osw,sans-serif;text-transform:uppercase;letter-spacing:.06em}
-.top button{border:0;background:none;color:inherit;font-size:18px;min-width:40px;min-height:40px}
+.top button{white-space:nowrap;text-transform:uppercase;border:0;background:none;color:inherit;font-size:14px;padding:0 6px 0 0;min-width:40px;min-height:40px}
 .top .bar{flex:1;border-color:var(--paper2);background:transparent}.top .bar b{background:var(--gold)}
 
 .post{width:max-content;max-width:100%;margin:0 auto;background:var(--paper2);border:2px solid var(--ink);padding:10px;box-shadow:4px 4px 0 #1f3a4d40;transform:rotate(-1deg)}
@@ -102,12 +102,18 @@ button:disabled{opacity:.45;cursor:default}
 .sheet{position:relative;width:min(520px,100%);max-height:100%;overflow:auto;background:var(--paper);border:2px solid var(--ink);outline:5px solid var(--paper);outline-offset:-8px;padding:22px 18px 18px}
 .close{position:absolute;right:10px;top:10px;border:0;background:none;font-size:20px;min-width:40px;min-height:40px}
 
-.ask{flex-basis:100%;min-width:0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.ask .tabs{margin:0;width:100%;max-width:440px}
-.settings .ask .tabs button{flex:1 1 auto;min-width:0;border:0;border-right:2px solid var(--ink);background:transparent;padding:6px;min-height:44px;font-size:13px}
-.settings .ask .tabs button:last-child{border:0}
-.settings .ask .tabs button.on{background:var(--ink);color:var(--paper2)}
-.ask .fine{flex-basis:100%;margin:0}
+.settings details{flex-basis:100%;min-width:0}
+.settings summary{font:700 18px/1.2 Osw,sans-serif;text-transform:uppercase;letter-spacing:.05em;cursor:pointer;padding:10px 0}
+.settings h3{font:700 14px/1.2 Osw,sans-serif;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 6px;color:var(--olive)}
+.settings details>button{margin:4px 6px 4px 0}
+#ask{margin:0;width:100%;max-width:440px}
+.settings #ask button{flex:1 1 auto;min-width:0;border:0;border-right:2px solid var(--ink);background:transparent;padding:6px;min-height:44px;font-size:13px}
+.settings #ask button:last-child{border:0}
+.settings #ask button.on{background:var(--ink);color:var(--paper2)}
+
+.review{max-width:640px;margin:10px auto 0}
+.autosave{margin:12px 0 0;text-align:center;font-size:12px;font-style:italic;opacity:.75}
+#home>.chips{justify-content:center;margin:12px 0}
 
 /* занятие занимает весь экран, кнопки прижаты к низу */
 body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh - 40px)}
@@ -116,9 +122,13 @@ body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh -
 .actions{margin-top:auto;position:sticky;bottom:0;background:var(--paper);padding:8px 0 max(4px,env(safe-area-inset-bottom));z-index:1}
 .actions .btn{margin-top:8px}
 .btn.big{min-height:60px;font-size:18px}
-#card-body .post img{max-height:30vh;width:min(360px,100%)}
-#card-body.answered .post img{max-height:22vh}
+/* размер задан заранее, чтобы флаг не схлопывался, пока картинка загружается */
+#card-body .post img{width:auto;height:min(30vh,270px,64vw)}
+#card-body .post img[style]{height:min(30vh,240px,56vw)}
+#card-body.answered .post img{height:min(22vh,270px,56vw)}
 #card-body .q{margin:12px 0}
+#card-body.hinted .post img{height:min(21vh,200px)}
+#card-body.hinted .q{margin:8px 0}
 #card-body .name.small{font-size:26px;margin-top:10px}
 
 .opt{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;margin-top:8px;padding:8px 12px;border:2px solid var(--ink);background:var(--paper2);box-shadow:3px 3px 0 var(--ink);font-size:18px;font-weight:500;text-align:left;line-height:1.2}
@@ -132,6 +142,7 @@ body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh -
 #card-body.answered .opt{min-height:44px;margin-top:6px;padding:5px 12px;font-size:16px}
 .verdict{margin:10px 0 2px;text-align:center;font-weight:700}
 .verdict.ok{color:#2e7d32}.verdict.no{color:#c0291b}
+@media(max-height:720px){#card-body.hinted .post img{height:14vh}#card-body.answered .post img{height:16vh}.opt{min-height:48px;margin-top:6px}.actions .btn{margin-top:6px}}
 @media(hover:none){.opt kbd{display:none}}
 
 @media (max-width:640px){

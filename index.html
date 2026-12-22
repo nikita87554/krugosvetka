@@ -28,33 +28,34 @@
     <p id="warn" class="warnline" hidden>Браузер не даёт сохранить прогресс. Выйди из частного режима.</p>
     <button id="update" class="btn" hidden>Вышла новая версия<small>нажми, чтобы обновить, прогресс останется</small></button>
     <nav id="tabs" class="tabs"></nav>
-    <button id="study" class="btn main study"></button>
-    <p id="note" class="fine center"></p>
+    <div id="chips" class="chips" role="group" aria-label="Что учить"></div>
+    <button id="study" class="btn main study" data-start="learn"></button>
+    <button id="review" class="btn review" data-start="review" hidden></button>
+    <p class="autosave">Сохраняется автоматически</p>
     <div class="mapbox"><svg id="map" role="img" aria-label="Карта мира. Нажми на страну, чтобы открыть карточку"></svg></div>
-    <div class="legend"><span><i class="l-done"></i>выучена</span><span><i class="l-almost"></i>почти выучена</span><span><i class="l-study"></i>учу</span><span><i class="l-next"></i>впереди</span></div>
-    <div id="chips" class="chips"></div>
+    <div class="legend"><span><i class="l-done"></i>выучено <b id="n-done"></b></span><span><i class="l-almost"></i>почти <b id="n-almost"></b></span><span><i class="l-study"></i>учу <b id="n-study"></b></span><span><i class="l-next"></i>впереди <b id="n-next"></b></span></div>
     <div id="tickets" class="tickets"></div>
     <section class="settings">
-      <div class="ask">
-        <span>Проверка:</span>
+      <button id="install" hidden>Установить приложение</button>
+      <div id="ios-install" class="fine" hidden><b>На экран «Домой»:</b> открой эту страницу в Safari, нажми «Поделиться» (в новых iOS она под кнопкой «•••») и выбери «На экран “Домой”». Прогресс у значка хранится отдельно от Safari, перенести его можно через «Настройки → Резервная копия».</div>
+      <details>
+        <summary>Настройки</summary>
+        <h3>Проверка</h3>
         <div id="ask" class="tabs"></div>
         <p id="ask-note" class="fine"></p>
-      </div>
-      <label>Новых за раз
-        <select id="batch"><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
-      </label>
-      <button id="export">Сохранить прогресс в файл</button>
-      <button id="import">Загрузить из файла</button>
-      <input id="file" type="file" accept="application/json,.json" hidden>
-      <div id="import-box"></div>
-      <button id="install" hidden>Установить приложение</button>
-      <div id="ios-install" class="fine" hidden><b>На экран «Домой»:</b> открой эту страницу в Safari, нажми «Поделиться» (в новых iOS она под кнопкой «•••») и выбери «На экран “Домой”». Потом загрузи файл прогресса уже внутри приложения: у значка он хранится отдельно от Safari.</div>
+        <h3>Резервная копия</h3>
+        <p class="fine">Прогресс и так сохраняется сам. Файл нужен, чтобы перенести его на другое устройство или подстраховаться.</p>
+        <button id="export">Сохранить прогресс в файл</button>
+        <button id="import">Загрузить из файла</button>
+        <input id="file" type="file" accept="application/json,.json" hidden>
+        <div id="import-box"></div>
+      </details>
       <p id="offline" class="fine"></p>
     </section>
   </main>
 
   <section id="session" hidden>
-    <div class="top"><button data-act="home" aria-label="Выйти">✕</button><div class="bar"><b id="progress"></b></div><span id="counter"></span></div>
+    <div class="top"><button data-act="home">✕ Стоп</button><div class="bar"><b id="progress"></b></div><span id="counter"></span></div>
     <div id="card-body" class="body narrow"></div>
   </section>
 </div>

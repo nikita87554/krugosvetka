@@ -2,7 +2,10 @@
 (() => {
   const KEY = 'krugosvetka.v1';
   const $ = (s) => document.querySelector(s);
-  const emptyState = () => ({ v: 1, settings: { mode: 'flags', zoom: 'world', batch: 7, ask: 'mix' }, progress: { flags: {}, capitals: {}, both: {} }, confused: { flag: {}, capital: {} }, days: [] });
+  const emptyState = () => ({ v: 1, settings: { mode: 'flags', zoom: 'world', ask: 'mix' }, progress: { flags: {}, capitals: {}, both: {} }, confused: { flag: {}, capital: {} }, days: [],
+    // learn — показаны, но ещё не прошли проверку: { c: код, w: через сколько карточек спросить }
+    // place — карточка, на которой остановились, отдельно для каждого режима и части света
+    learn: { flags: [], capitals: [], both: [] }, place: { flags: {}, capitals: {}, both: {} } });
   const ASK = [
     { id: 'choice', name: '4 варианта', note: 'Всегда четыре варианта. Страны на карте остаются бледными: для ярких цветов нужен ответ без вариантов.' },
     { id: 'self', name: 'Вспоминать самому', note: 'Без вариантов: вспоминаешь, открываешь ответ и ставишь оценку.' },
@@ -40,7 +43,17 @@
     if (!ASK.some((a) => a.id === base.settings.ask)) base.settings.ask = 'mix';
     if (!MODES.some((m) => m.id === base.settings.mode)) base.settings.mode = 'flags';
     if (!MAP.views[base.settings.zoom]) base.settings.zoom = 'world';
-    base.settings.batch = Math.min(10, Math.max(5, +base.settings.batch || 7));
+    delete base.settings.batch;
+    for (const m of MODES) {
+      const list = data.learn?.[m.id], place = data.place?.[m.id];
+      for (const x of Array.isArray(list) ? list : []) {
+        if (BY_CODE[x?.c] && !base.progress[m.id][x.c] && !base.learn[m.id].some((y) => y.c === x.c)) base.learn[m.id].push({ c: x.c, w: +x.w || 0 });
+      }
+      for (const [key, x] of Object.entries(place && typeof place === 'object' ? place : {})) {
+        const parts = Object.values(x?.item?.options || {});
+        if (BY_CODE[x?.item?.code] && parts.every((o) => Array.isArray(o) && o.every((code) => BY_CODE[code]))) base.place[m.id][key] = x;
+      }
+    }
     if (Array.isArray(data.days)) base.days = data.days.filter((d) => typeof d === 'string');
     return base;
   }
@@ -51,12 +64,14 @@
 
   const mode = () => state.settings.mode;
   const cards = (m = mode()) => state.progress[m];
-  const dueList = (m, now = Date.now()) => Object.keys(cards(m)).filter((code) => BY_CODE[code] && cards(m)[code].due <= now);
-  function newList(m) {
-    const z = state.settings.zoom;
-    return COUNTRIES.filter((c) => !cards(m)[c.code] && (z === 'world' || c.continent === z)).map((c) => c.code);
-  }
+  const zone = () => state.settings.zoom;
+  const inZone = (code, z) => z === 'world' || BY_CODE[code]?.continent === z;
+  const zoneList = (z) => COUNTRIES.filter((c) => inZone(c.code, z));
+  const zoneName = (z) => z === 'world' ? 'Весь мир' : contName(z);
   const contName = (id) => CONTINENTS.find((c) => c.id === id).name;
+  // пройдена — показана и хотя бы раз верно отвечена
+  const passedCount = (m, z) => zoneList(z).filter((c) => cards(m)[c.code]).length;
+  const dueList = (m, z = 'world', now = Date.now()) => Object.keys(cards(m)).filter((code) => BY_CODE[code] && inZone(code, z) && cards(m)[code].due <= now);
 
   // ---------- главный экран ----------
 
@@ -68,31 +83,34 @@
 
     $('#tabs').innerHTML = MODES.map((x) => `<button data-mode="${x.id}" class="${x.id === m ? 'on' : ''}">${x.name}</button>`).join('');
 
-    const due = dueList(m).length;
-    const fresh = Math.min(newList(m).length, state.settings.batch);
-    const parts = [];
-    if (due) parts.push(`${due} повторить`);
-    if (fresh) parts.push(`${fresh} ${plural(fresh, 'новая', 'новых', 'новых')}`);
-    const study = $('#study');
-    study.disabled = !parts.length;
-    study.textContent = parts.length ? 'Учить: ' + parts.join(' + ') : 'Пока всё повторено';
+    $('#chips').innerHTML = ['world', ...CONTINENTS.map((k) => k.id)].map((id) =>
+      `<button data-zoom="${id}" class="${z === id ? 'on' : ''}" aria-pressed="${z === id}">${zoneName(id)} (${zoneList(id).length})</button>`).join('');
 
-    const next = Math.min(...Object.values(cards(m)).map((c) => c.due).filter((d) => d > Date.now()));
-    let note = '';
-    if (fresh) note = z === 'world' ? 'Новые идут по частям света, начиная с Европы' : `Новые: из части света «${contName(z)}»`;
-    else if (z !== 'world') note = `В части света «${contName(z)}» новых не осталось. Нажми «Весь мир», чтобы взять другие.`;
-    if (Number.isFinite(next) && !due) note += (note ? ' · ' : '') + 'следующее повторение ' + when(next);
-    $('#note').textContent = note;
+    const total = zoneList(z).length, passed = passedCount(m, z);
+    const started = passed || state.learn[m].some((x) => inZone(x.c, z)) || state.place[m][z];
+    const study = $('#study');
+    study.disabled = passed === total;
+    study.textContent = passed === total ? `${zoneName(z)}: пройдено ${total} из ${total}`
+      : started ? `Продолжить: ${zoneName(z)}, ${passed} из ${total}` : `Начать: ${zoneName(z)}`;
+
+    // повторы живут отдельно и не мешают идти дальше
+    const due = dueList(m, z).length, elsewhere = dueList(m).length - due;
+    const next = Math.min(...zoneList(z).map((c) => cards(m)[c.code]?.due).filter((d) => d > Date.now()));
+    const small = [!due && Number.isFinite(next) && `по расписанию ${when(next)}, но можно и сейчас`, elsewhere && `в других частях света ждут ещё ${elsewhere}`].filter(Boolean).join(' · ');
+    const review = $('#review');
+    review.hidden = !passed;
+    review.dataset.start = due ? 'review' : 'practice';
+    review.innerHTML = (due ? `Повторить: ${due}` : 'Повторить ещё раз') + (small ? `<small>${small}</small>` : '');
+
+    const has = (f) => zoneList(z).filter((c) => f(cards(m)[c.code])).length;
+    const nBright = has(isLearned), nAlmost = has(isAlmost);
+    $('#n-done').textContent = nBright;
+    $('#n-almost').textContent = nAlmost;
+    $('#n-study').textContent = passed - nBright - nAlmost;
+    $('#n-next').textContent = total - passed;
 
     WorldMap.setZoom(z);
     WorldMap.paint(cards(m));
-
-    $('#chips').innerHTML = [`<button data-zoom="world" class="${z === 'world' ? 'on' : ''}">Весь мир</button>`]
-      .concat(CONTINENTS.map((k) => {
-        const all = COUNTRIES.filter((c) => c.continent === k.id);
-        const got = all.filter((c) => isLearned(cards(m)[c.code])).length;
-        return `<button data-zoom="${k.id}" class="${z === k.id ? 'on' : ''}">${k.name} ${all.length ? `${got}/${all.length}` : '· скоро'}</button>`;
-      })).join('');
 
     $('#tickets').innerHTML = MODES.map((x) => {
       const n = COUNTRIES.filter((c) => isLearned(cards(x.id)[c.code])).length;
@@ -103,7 +121,6 @@
         <div class="bar"><b style="width:${(100 * n / COUNTRIES.length).toFixed(1)}%"></b></div></button>`;
     }).join('');
 
-    $('#batch').value = state.settings.batch;
     $('#ask').innerHTML = ASK.map((a) => `<button data-ask="${a.id}" class="${a.id === state.settings.ask ? 'on' : ''}" aria-pressed="${a.id === state.settings.ask}">${a.name}</button>`).join('');
     $('#ask-note').textContent = ASK.find((a) => a.id === state.settings.ask).note;
   }
@@ -142,21 +159,14 @@
 
   // ---------- занятие ----------
 
-  function startSession() {
-    const m = mode();
-    const reviews = shuffle(dueList(m)).map((code) => ({ code, kind: 'review' }));
-    const fresh = newList(m).slice(0, state.settings.batch);
-    const queue = [
-      ...reviews,
-      ...fresh.map((code) => ({ code, kind: 'intro' })),
-      ...shuffle(fresh.slice()).map((code) => ({ code, kind: 'check' })),
-    ];
-    if (!queue.length) return;
-    session = { mode: m, queue, pos: 0, passed: new Set(), bright: [] };
-    resetCard();
+  // kind: learn — новые страны, review — по расписанию, practice — просто ещё раз
+  function start(kind) {
+    session = { mode: mode(), zone: zone(), kind, item: null, retry: [], seen: new Set(), last: null, count: 0, bright: [] };
     document.body.classList.add('playing');
     $('#home').hidden = $('.hero').hidden = true;
     $('#session').hidden = false;
+    resetCard();
+    if (!resume()) pickNext();
     renderCard();
   }
 
@@ -182,10 +192,91 @@
       shown: false,   // открыт ли ответ в «Вспомни сам»
       answeredAt: 0,
       outcome: '',
+      graded: false,  // оценка уже записана
     });
   }
 
-  const current = () => session && session.queue[session.pos];
+  // ---------- место остановки ----------
+
+  const PLACE = ['part', 'picked', 'wrong', 'hint', 'used', 'shown', 'outcome', 'graded'];
+  const slot = () => session.kind === 'learn' ? session.zone : session.kind === 'review' ? 'review:' + session.zone : null;
+
+  // Сохраняем после каждого изменения карточки: приложение могут закрыть в любой момент.
+  function remember() {
+    const s = session, key = slot();
+    if (!key) return;
+    if (s.item) state.place[s.mode][key] = { item: s.item, retry: s.retry, how: state.settings.ask, ...Object.fromEntries(PLACE.map((k) => [k, s[k]])) };
+    else delete state.place[s.mode][key];
+    save();
+  }
+
+  function resume() {
+    const s = session, p = slot() && state.place[s.mode][slot()];
+    if (!p) return false;
+    const { item } = p, card = cards(s.mode)[item.code];
+    if (Array.isArray(p.retry)) s.retry = p.retry.filter((x) => cards(s.mode)[x?.c]);
+    if (!p.graded) {
+      // эту страну могли уже пройти в другом месте, например в «Весь мир»
+      if (item.kind === 'intro' && (card || state.learn[s.mode].some((x) => x.c === item.code))) return false;
+      if (item.kind === 'check' && card) return false;
+      if (item.kind === 'review' && !(card && (item.repeat || card.due <= Date.now()))) return false;
+    }
+    s.item = item;
+    for (const k of PLACE) if (k in p) s[k] = p[k];
+    // способ проверки сменили в настройках, а отвечать ещё не начали
+    if (p.how !== state.settings.ask && !s.graded && !s.part && s.picked === null && !s.shown) delete item.ask;
+    return true;
+  }
+
+  // ---------- какая карточка следующая ----------
+
+  // Через 3–5 карточек, но не вместе с другой: места не совпадают, поэтому проверка приходит вовремя.
+  function gap(list) {
+    const free = [3, 4, 5].filter((n) => !list.some((x) => x.w === n));
+    return free.length ? shuffle(free)[0] : 5;
+  }
+  function putBack(list, code, near = list) {
+    const w = gap(near.filter((x) => x.c !== code)), old = list.find((x) => x.c === code);
+    if (old) old.w = w; else list.push({ c: code, w });
+  }
+
+  function pickNext() {
+    const s = session, all = cards(s.mode);
+    resetCard();
+    s.item = null;
+    const list = s.kind === 'learn' ? state.learn[s.mode].filter((x) => inZone(x.c, s.zone)) : s.retry;
+    const waiting = list.slice().sort((a, b) => a.w - b.w);
+    const soonest = waiting.find((x) => x.c !== s.last) || waiting[0];
+    let back = waiting[0]?.w <= 0 ? waiting[0] : null, code;
+    if (!back) {
+      if (s.kind === 'learn') code = zoneList(s.zone).find((c) => !all[c.code] && !list.some((x) => x.c === c.code))?.code;
+      else {
+        const other = (x) => !list.some((y) => y.c === x);
+        let pool = dueList(s.mode, s.zone).filter(other);
+        if (s.kind === 'practice') {
+          const mine = Object.keys(all).filter((x) => BY_CODE[x] && inZone(x, s.zone) && other(x));
+          pool = mine.filter((x) => !s.seen.has(x));
+          if (!pool.length && !back) { s.seen.clear(); pool = mine.filter((x) => x !== s.last); }   // по кругу, пока не надоест
+          if (!pool.length && !waiting.length) pool = mine;
+          // сначала то, что держится хуже
+          const weakest = Math.min(...pool.map((x) => all[x].step));
+          pool = pool.filter((x) => all[x].step === weakest);
+        }
+        code = shuffle(pool)[0];
+      }
+      if (!code) back = soonest;
+    }
+    if (back) code = back.c;
+    if (!code) return;
+    for (const x of list) if (x.c !== code) x.w--;
+    if (s.kind === 'learn') s.item = { code, kind: back ? 'check' : 'intro' };
+    else {
+      const early = all[code].due > Date.now();
+      s.item = { code, kind: 'review', repeat: !!back && early, extra: !back && early };
+    }
+  }
+
+  const current = () => session && session.item;
   const partType = () => session.mode === 'capitals' || session.part === 1 ? 'capital' : 'flag';
 
   // Как спрашивать: вариантами или «Вспомни сам».
@@ -193,28 +284,42 @@
     const how = state.settings.ask;
     if (how !== 'mix') return how === 'self' ? 'recall' : 'choice';
     const card = cards(session.mode)[item.code];
-    if (item.repeat || !card || card.step < LEARNED_STEP) return 'choice';
+    if (item.repeat || item.extra || !card || card.step < LEARNED_STEP) return 'choice';
     // пока страна не яркая, спрашиваем без вариантов каждый раз, потом — в трети случаев
     return !isLearned(card) || Math.random() < 1 / 3 ? 'recall' : 'choice';
   }
 
   function renderCard(keepScroll) {
     const s = session, item = current();
-    $('#progress').style.width = (100 * s.pos / s.queue.length).toFixed(1) + '%';
-    const modeName = MODES.find((x) => x.id === s.mode).name;
-    $('#counter').textContent = item ? `${modeName} · ${s.pos + 1} из ${s.queue.length}` : modeName;
+    let label, part;
+    if (s.kind === 'learn') {
+      const n = passedCount(s.mode, s.zone), total = zoneList(s.zone).length;
+      label = `${zoneName(s.zone)} · ${n} из ${total}`;
+      part = n / total;
+    } else if (s.kind === 'review') {
+      const rest = new Set([...dueList(s.mode, s.zone), ...s.retry.map((x) => x.c), ...(item && !s.graded ? [item.code] : [])]).size;
+      label = `Повторение · осталось ${rest}`;
+      part = s.count / (s.count + rest || 1);
+    } else {
+      label = `Повторение · ${s.count + 1}`;
+      part = s.seen.size / passedCount(s.mode, s.zone);
+    }
+    $('#counter').textContent = label;
+    $('#progress').style.width = (100 * part).toFixed(1) + '%';
     if (!keepScroll) window.scrollTo(0, 0);
 
-    if (!item) return renderDone();
+    if (!item) { remember(); return renderDone(); }
     const c = BY_CODE[item.code];
 
     if (item.kind === 'intro') {
+      remember();
       return put(`<p class="kicker">Знакомство</p>${answer(c, s.mode)}`,
         '<button class="btn main big" data-act="next">Запомнил, дальше</button>');
     }
     item.ask ||= askType(item);
     if (item.ask === 'recall') renderRecall(c, item);
     else renderChoice(c, item);
+    remember();
   }
 
   // сверху карточка, снизу экрана — кнопки
@@ -253,7 +358,7 @@
       return `<button class="opt${state_}" data-pick="${i}" ${done ? 'disabled' : ''}><kbd>${i + 1}</kbd><span>${type === 'flag' ? BY_CODE[code].name : BY_CODE[code].capital}</span><i>${mark}</i></button>`;
     }).join('');
 
-    if (!done) return put(top, `<div class="opts">${buttons}</div>${hintButton('тогда будет «не помню»')}`, 'asking');
+    if (!done) return put(top, `<div class="opts">${buttons}</div>${hintButton('тогда будет «не помню»')}`, s.hint ? 'asking hinted' : 'asking');
 
     const note = type === 'flag' ? c.note : c.capitalNote;
     top += `<p class="verdict ${s.picked === c.code ? 'ok' : 'no'}" role="status">${s.outcome}</p><div class="opts">${buttons}</div>`;
@@ -272,36 +377,49 @@
       let top = `<p class="kicker">Вспомни сам</p>${front(c, s.mode)}${twin}`;
       if (s.hint === 1) top += scenes(c, s.mode, sceneMasked) + '<p class="warnline">С подсказкой лучшая оценка — «с трудом»</p>';
       if (s.hint === 2) top += scenes(c, s.mode, sceneFull) + '<p class="warnline">Картина открыта целиком: будет «не помню»</p>';
-      return put(top, `${hintButton('тогда будет «не помню»')}<button class="btn main big" data-act="show">Показать ответ</button>`, 'asking');
+      return put(top, `${hintButton('тогда будет «не помню»')}<button class="btn main big" data-act="show">Показать ответ</button>`, s.hint ? 'asking hinted' : 'asking');
     }
     const max = ceiling(s.hint);
     // подписи под кнопками: когда карточка вернётся
     const label = (g) => {
       if (g > max) return 'после подсказки нельзя';
-      if (g === AGAIN) return stepLabel(0);
+      if (g === AGAIN) return item.kind === 'check' ? 'спрошу позже' : stepLabel(0);
+      if (item.extra) return 'срок прежний';
       if (item.repeat || !card) return stepLabel(item.repeat && card ? card.step : 0);
       return stepLabel(schedule(card, g, Date.now()).step);
     };
     let top = answer(c, s.mode);
-    if (!item.repeat && max === GOOD && card && !isLearned(card) && card.step >= LEARNED_STEP) top += '<p class="warnline">Нажмёшь «Помню», и страна станет яркой на карте</p>';
+    if (!item.repeat && !item.extra && max === GOOD && card && !isLearned(card) && card.step >= LEARNED_STEP) top += '<p class="warnline">Нажмёшь «Помню», и страна станет яркой на карте</p>';
     const grade = (g, name) => `<button data-grade="${g}" ${g > max ? 'disabled' : ''}>${name}<small>${label(g)}</small></button>`;
     put(top, `<div class="grades">${grade(AGAIN, 'Не помню')}${grade(HARD, 'С трудом')}${grade(GOOD, 'Помню')}</div>`, 'answered');
   }
 
   function renderDone() {
-    const soon = dueSoon(session.mode);
-    const more = newList(session.mode).length;
+    const s = session, total = zoneList(s.zone).length, passed = passedCount(s.mode, s.zone);
+    const due = dueList(s.mode, s.zone).length;
+    const home = '<button class="btn main big" data-act="home">На главную</button>';
     $('#progress').style.width = '100%';
-    put(`<h2 class="name">Готово!</h2>
-      <p class="q">${session.passed.size} ${plural(session.passed.size, 'страна', 'страны', 'стран')} за это занятие</p>
-      ${soon ? `<p class="center">${soon} ${plural(soon, 'карточка вернётся', 'карточки вернутся', 'карточек вернутся')} в течение 10 минут.</p>` : ''}`,
-      `${more ? '<button class="btn" data-act="again">Ещё порцию</button>' : ''}<button class="btn main big" data-act="home">На главную</button>`);
+    if (s.kind === 'learn') {
+      return put(`<h2 class="name">${zoneName(s.zone)}: пройдено!</h2><p class="q">${total} из ${total}</p>
+        <p class="center">Новых стран здесь больше нет. Дальше их закрепляют повторы.</p>`,
+        `<button class="btn" data-start="${due ? 'review' : 'practice'}">${due ? `Повторить: ${due}` : 'Повторить ещё раз'}</button>${home}`);
+    }
+    put(`<h2 class="name">Всё повторено!</h2><p class="q">${s.count} ${plural(s.count, 'карточка', 'карточки', 'карточек')}</p>`,
+      `<button class="btn" data-start="practice">Повторять ещё</button>
+      ${passed < total ? `<button class="btn" data-start="learn">Учить дальше: ${zoneName(s.zone)}, ${passed} из ${total}</button>` : ''}${home}`);
   }
-  const dueSoon = (m) => Object.values(cards(m)).filter((c) => c.due <= Date.now() + TEN_MIN).length;
 
   function advance() {
-    session.pos++;
-    resetCard();
+    const s = session, item = current();
+    if (!item) return;
+    if (item.kind === 'intro') {
+      const list = state.learn[s.mode];
+      putBack(list, item.code, list.filter((x) => inZone(x.c, s.zone)));
+    }
+    s.count++;
+    s.last = item.code;
+    s.seen.add(item.code);
+    pickNext();
     renderCard();
   }
 
@@ -317,15 +435,23 @@
   function grade(value, recalled) {
     const s = session, item = current();
     const all = cards(s.mode), card = all[item.code], now = Date.now();
-    if (value === AGAIN) {
-      // новая карточка, не прошедшая проверку, остаётся новой
-      if (card) all[item.code] = item.repeat ? { ...card, due: now + TEN_MIN } : schedule(card, AGAIN, now);
-      s.queue.splice(Math.min(s.pos + 4, s.queue.length), 0, { code: item.code, kind: item.kind, repeat: !!card });
+    if (item.kind === 'check') {
+      // новая страна считается пройденной только после верного ответа
+      const list = state.learn[s.mode];
+      if (value === AGAIN) putBack(list, item.code, list.filter((x) => inZone(x.c, s.zone)));
+      else {
+        all[item.code] = schedule(card, value, now, recalled);
+        state.learn[s.mode] = list.filter((x) => x.c !== item.code);
+      }
+    } else if (value === AGAIN) {
+      all[item.code] = item.repeat ? { ...card, due: now + TEN_MIN } : schedule(card, AGAIN, now);
+      putBack(s.retry, item.code);
     } else {
-      // повтор внутри того же занятия расписание не двигает
-      if (!item.repeat) all[item.code] = schedule(card, value, now, recalled);
-      s.passed.add(item.code);
+      // повтор ошибки и повторение раньше срока расписание не двигают
+      if (!item.repeat && !item.extra) all[item.code] = schedule(card, value, now, recalled);
+      s.retry = s.retry.filter((x) => x.c !== item.code);
     }
+    s.graded = true;
     const day = new Date(now - 4 * 3600 * 1000).toLocaleDateString('sv');
     if (!state.days.includes(day)) state.days.push(day);
     save();
@@ -354,10 +480,9 @@
     } else {
       const value = s.wrong || s.used === 2 ? AGAIN : s.used === 1 ? HARD : GOOD;
       grade(value, false);
-      const card = cards(s.mode)[item.code];
-      const back = stepLabel(card ? card.step : 0);
-      if (value === AGAIN) s.outcome = !right ? 'Ошибка. Спрошу ещё раз в этом занятии' : s.wrong ? 'Верно, но страна была с ошибкой. Спрошу ещё раз' : 'Картина была открыта целиком: «не помню». Спрошу ещё раз';
-      else s.outcome = value === HARD ? `Верно с подсказкой: «с трудом» · ${back}` : `Верно! · ${back}`;
+      const back = item.kind === 'review' && !item.extra ? ` · ${stepLabel(cards(s.mode)[item.code].step)}` : '';
+      if (value === AGAIN) s.outcome = !right ? 'Ошибка. Спрошу чуть позже' : s.wrong ? 'Верно, но страна была с ошибкой. Спрошу чуть позже' : 'Картина была открыта целиком: «не помню». Спрошу чуть позже';
+      else s.outcome = value === HARD ? `Верно с подсказкой: «с трудом»${back}` : `Верно!${back}`;
     }
     renderCard();
   }
@@ -453,20 +578,19 @@
     const t = e.target.closest('button');
     if (e.target.id === 'popup') return closePopup();
     if (!t) return;
-    const { mode: m, zoom, grade: mark, act, pick: option, ask } = t.dataset;
+    const { mode: m, zoom, grade: mark, act, pick: option, ask, start: kind } = t.dataset;
     if (m) { state.settings.mode = m; save(); renderHome(); }
     else if (zoom) { state.settings.zoom = zoom; save(); renderHome(); }
     else if (ask) { state.settings.ask = ask; save(); renderHome(); }
     else if (mark !== undefined) rate(+mark);
     else if (option !== undefined) pick(+option);
-    else if (t.id === 'study') startSession();
+    else if (kind) { if (session) endSession(); start(kind); }
     else if (t.id === 'export') exportData();
     else if (t.id === 'import') $('#file').click();
     else if (act === 'next') advance();
     else if (act === 'next-choice') nextChoice();
     else if (act === 'show') { session.shown = true; renderCard(); }
     else if (act === 'hint') hint();
-    else if (act === 'again') { endSession(); startSession(); }
     else if (act === 'home') endSession();
     else if (act === 'close') closePopup();
     else if (act === 'reveal') { popup.shown = true; renderPopup(); }
@@ -474,7 +598,6 @@
     else if (act === 'import-no') $('#import-box').innerHTML = '';
   });
 
-  $('#batch').addEventListener('change', (e) => { state.settings.batch = +e.target.value; save(); renderHome(); });
   $('#file').addEventListener('change', (e) => { if (e.target.files[0]) importData(e.target.files[0]); e.target.value = ''; });
 
   document.addEventListener('keydown', (e) => {

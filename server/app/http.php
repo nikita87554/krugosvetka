@@ -7,6 +7,7 @@ error_reporting(E_ALL);
 require __DIR__ . '/db.php';
 require __DIR__ . '/game.php';
 require __DIR__ . '/accounts.php';
+require __DIR__ . '/rating.php';
 require __DIR__ . '/isolation.php';
 require __DIR__ . '/check.php';
 
@@ -80,7 +81,7 @@ function handle(): void
     if (!is_array($in)) throw new Refusal('format', 'Непонятный запрос.');
     if (strlen($raw) > 4096 && ($in['do'] ?? '') !== 'push') throw new Refusal('size', 'Слишком большой запрос.', 413);
     if (config()['closed'] ?? false) throw new Refusal('moving', 'Сервер переезжает. Обнови приложение или попробуй позже.', 503);
-    send(['ok' => true] + (in_array($in['do'] ?? '', ACCOUNT_ACTIONS, true) ? act_account($in) : act($in)));
+    send(['ok' => true] + with_tables(fn () => in_array($in['do'] ?? '', ACCOUNT_ACTIONS, true) ? act_account($in) : act($in)));
 }
 
 function flag_image(): void
@@ -110,7 +111,7 @@ function status_page(bool $full, array $around = [], bool $wrong = false): void
     $lack = array_filter(['pdo_mysql', 'mysqlnd', 'mbstring', 'json'], fn ($x) => !extension_loaded($x));
     $rows[] = ['Расширения PHP', !$lack, 'Не хватает: ' . implode(', ', $lack) . '. Включи их в настройках PHP или спроси поддержку'];
     $rows[] = ['Файлы сервера на месте', count(countries()) === 195 && is_file(flags_dir() . '/fr.svg'), 'Загрузи папку app целиком'];
-    $db = $game = $accounts = false;
+    $db = $game = $accounts = $rating = false;
     $version = $foreign = null;
     try {
         db();
@@ -124,6 +125,8 @@ function status_page(bool $full, array $around = [], bool $wrong = false): void
         $game = true;
         trial_account();
         $accounts = true;
+        trial_rating();
+        $rating = true;
     } catch (Throwable $e) {
         // своё сообщение без данных подключения, у ошибок базы — только номер
         error_log('duel: проверка: ' . get_class($e) . ' ' . $e->getCode() . ' ' . ($e instanceof PDOException ? ($e->errorInfo[1] ?? '') : $e->getMessage()));
@@ -132,6 +135,7 @@ function status_page(bool $full, array $around = [], bool $wrong = false): void
     if ($version) $rows[] = [$version[0], $version[1], 'Нужна MySQL 5.7 или MariaDB 10.3 и новее'];
     if ($db) $rows[] = ['Пробная игра прошла', $game, 'Пришли мне снимок этой страницы, паролей на ней нет'];
     if ($game) $rows[] = ['Пробный аккаунт: создан, сохранён, удалён', $accounts, 'Пришли мне снимок этой страницы, паролей на ней нет'];
+    if ($accounts) $rows[] = ['Пробная рейтинговая игра: рейтинг посчитан', $rating, 'Пришли мне снимок этой страницы, паролей на ней нет'];
     $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || ($_SERVER['SERVER_PORT'] ?? '') === '443';
     $rows[] = ['HTTPS', $https, 'Открой эту страницу по адресу с https://'];
     $good = !in_array(false, array_column($rows, 1), true);

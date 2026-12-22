@@ -63,3 +63,34 @@ function trial_account(): void
     $left = sql('SELECT (SELECT COUNT(*) FROM kv_tokens WHERE user_id = ?) + (SELECT COUNT(*) FROM kv_progress WHERE user_id = ?)', [$a['id'], $a['id']])->fetchColumn();
     $must((int) $left === 0, 'удаление');
 }
+
+// Пробная рейтинговая игра: гостя не пускает, выход — поражение, рейтинг меняется один раз. Аккаунты и игра удаляются.
+function trial_rating(): void
+{
+    $must = function (bool $ok, string $step): void { if (!$ok) throw new RuntimeException("пробный рейтинг: $step"); };
+    $ids = [];
+    $code = '';
+    try {
+        foreach ([0, 1] as $i) {
+            $a = create_account('Check' . random_int(100000000, 999999999), bin2hex(random_bytes(8)), 'Проверка');
+            $ids[] = $a['id'];
+            $p[] = rated_player(['account' => $a['token']]);
+        }
+        [$code, $one] = create_rated($p[0]);
+        try { join_room($code, 'Гость'); $must(false, 'гость вошёл'); } catch (Refusal $e) { $must($e->id === 'rated', 'отказ гостю'); }
+        $two = join_room($code, $p[1]['nick'], $p[1])['token'];
+        play('ready', $code, $one, ['on' => true]);
+        $must(play('ready', $code, $two, ['on' => true])['state'] === 'question', 'начало');
+        sql('UPDATE duel_rooms SET start_at = start_at - 5000 WHERE code = ?', [$code]);
+        play('leave', $code, $two, []);
+        $a = play('poll', $code, $one, []);
+        $must($a['state'] === 'finished' && $a['winner'] === 1 && $a['rated']['result'] === ['from' => 500, 'to' => 508] && $a['rated']['today'] === 1, 'итог');
+        $must(rating_of($ids[1]) === 492, 'поражение');
+    } finally {
+        if ($code) {
+            sql('DELETE FROM kv_games WHERE room_id = (SELECT id FROM duel_rooms WHERE code = ?)', [$code]);
+            sql('DELETE FROM duel_rooms WHERE code = ?', [$code]);
+        }
+        foreach ($ids as $id) sql('DELETE FROM kv_users WHERE id = ?', [$id]);
+    }
+}

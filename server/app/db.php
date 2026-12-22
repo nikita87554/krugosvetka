@@ -65,6 +65,18 @@ function retry(callable $work)
     }
 }
 
+// После обновления сервера новых таблиц может ещё не быть: создаём их и повторяем запрос.
+function with_tables(callable $work)
+{
+    try {
+        return $work();
+    } catch (PDOException $e) {
+        if (($e->errorInfo[1] ?? 0) !== 1146) throw $e;
+        schema();
+        return $work();
+    }
+}
+
 // Таблицы создаются сами при первом открытии страницы проверки.
 function schema(): void
 {
@@ -137,6 +149,44 @@ function schema(): void
         body MEDIUMTEXT NOT NULL,
         saved_at BIGINT NOT NULL,
         FOREIGN KEY (user_id) REFERENCES kv_users (id) ON DELETE CASCADE)' . $end);
+    // Рейтинг. kv_rated отмечает рейтинговые комнаты, kv_games хранит игры и после удаления комнаты.
+    db()->exec('CREATE TABLE IF NOT EXISTS kv_ratings (
+        user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+        rating INT NOT NULL,
+        games INT NOT NULL DEFAULT 0,
+        KEY rating (rating),
+        FOREIGN KEY (user_id) REFERENCES kv_users (id) ON DELETE CASCADE)' . $end);
+    db()->exec('CREATE TABLE IF NOT EXISTS kv_rated (
+        room_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+        u1 BIGINT UNSIGNED NOT NULL,
+        u2 BIGINT UNSIGNED NULL,
+        game_id BIGINT UNSIGNED NULL,
+        back1 BIGINT NOT NULL DEFAULT 0,
+        back2 BIGINT NOT NULL DEFAULT 0,
+        FOREIGN KEY (room_id) REFERENCES duel_rooms (id) ON DELETE CASCADE)' . $end);
+    db()->exec('CREATE TABLE IF NOT EXISTS kv_games (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        room_id BIGINT UNSIGNED NOT NULL,
+        day INT NOT NULL,
+        started_at BIGINT NOT NULL,
+        ended_at BIGINT NOT NULL DEFAULT 0,
+        how VARCHAR(10) NOT NULL DEFAULT \'\',
+        winner TINYINT NOT NULL DEFAULT 0,
+        u1 BIGINT UNSIGNED NULL,
+        u2 BIGINT UNSIGNED NULL,
+        base1 INT NOT NULL,
+        base2 INT NOT NULL,
+        from1 INT NULL,
+        to1 INT NULL,
+        from2 INT NULL,
+        to2 INT NULL,
+        score1 INT NOT NULL DEFAULT 0,
+        score2 INT NOT NULL DEFAULT 0,
+        KEY pair (u1, u2, day),
+        KEY second (u2),
+        KEY open (ended_at),
+        FOREIGN KEY (u1) REFERENCES kv_users (id) ON DELETE SET NULL,
+        FOREIGN KEY (u2) REFERENCES kv_users (id) ON DELETE SET NULL)' . $end);
 }
 
 // Адрес посетителя. ip_header нужен, только если хостинг передаёт настоящий адрес в отдельном заголовке.
@@ -183,5 +233,9 @@ function sweep(bool $always = false): void
     }
     foreach (sql('SELECT who, bucket FROM duel_limits WHERE slice < ? LIMIT 500', [time() - 172800])->fetchAll() as $r) {
         retry(fn () => sql('DELETE FROM duel_limits WHERE who = ? AND bucket = ? AND slice < ?', [$r['who'], $r['bucket'], time() - 172800]));
+    }
+    // рейтинговые игры, которые бросили оба: комнаты уже нет, засчитывать нечего
+    foreach (sql('SELECT id FROM kv_games WHERE ended_at = 0 AND started_at < ? LIMIT 200', [now_ms() - 2 * ROOM_LIFE])->fetchAll() as $r) {
+        retry(fn () => sql('DELETE FROM kv_games WHERE id = ? AND ended_at = 0', [$r['id']]));
     }
 }

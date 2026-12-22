@@ -1,6 +1,7 @@
 'use strict';
 // Живая дуэль. Правила, вопросы и счёт — на сервере, здесь только экраны и время ответа.
 // На сервер уходят имя, настройки и ответы. Прогресс и ключ GitHub не отправляются.
+// В рейтинговую комнату пускают по входу в аккаунт. Рейтинг считает сервер, приложение его только показывает.
 (() => {
   if (!DUEL_URL) return;
   const LS = 'krugosvetka.duel';
@@ -35,6 +36,9 @@
   let waitUntil = 0;      // «Подождать» нажато до этого времени
   let sureUntil = 0;      // первый раз нажато «Выйти»
   let busy = false;
+  let needLogin = false;  // комната рейтинговая, а входа в аккаунт нет
+  let rating;             // мой рейтинг для экрана «Новая дуэль»
+  let unrated = false;    // сервер ещё без рейтинга: выбор игры не показываем
   let timer = 0, clock = 0, awake = null;
 
   // ---------- связь ----------
@@ -110,7 +114,7 @@
 
   function enter(v) {
     saved.room = { code: v.code, token: v.token, at: Date.now(), done: [] };
-    view = null; note = ''; invited = ''; local = {}; waitUntil = 0;
+    view = null; note = ''; invited = ''; local = {}; waitUntil = 0; needLogin = false;
     page = 'room';
     accept(v);
     startLoop();
@@ -178,6 +182,8 @@
   function frame() {
     if (!view || page !== 'room' || box.hidden) return;
     draw();
+    const gone = $('#duel-away');
+    if (gone) { const s = Math.ceil((view.now + view.rated.left - time()) / 1000); gone.textContent = s > 0 ? `Не вернётся через ${s} ${plural(s, 'секунду', 'секунды', 'секунд')} — победа твоя.` : 'Засчитываю победу…'; }
     if (view.state !== 'question') return;
     const q = view.question, now = time(), left = q.start + limit() - now;
     const count = $('#duel-count');
@@ -234,11 +240,20 @@
       s.speed ? 'очки за верный ответ и скорость' : 'очки за верный ответ', s.penalty ? 'штраф за ошибку' : 'без штрафа'].join(' · ');
   }
 
+  const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+  const rated = () => !unrated && Account.player() && saved.kind !== 'plain';
+  const loginBtn = () => btn('login', 'Войти, чтобы играть на рейтинг<small>или создать аккаунт</small>', 'main big');
+
   function drawEntry() {
-    const name = `<h3>Твоё имя</h3><input id="duel-name" class="field" maxlength="20" autocomplete="nickname" aria-label="Твоё имя" value="${esc(saved.name)}">`;
+    if (needLogin) {
+      return `${top('Назад', 'no-login', 'Дуэль')}<div class="body narrow in">${message()}<h2 class="name">Рейтинговая дуэль</h2><p class="sub">Комната ${esc(needLogin)}</p>
+        <p class="center">Для неё нужен аккаунт у обоих игроков. После входа вернёшься сюда сам.</p>${loginBtn()}
+        <p class="fine center" style="margin-top:auto">Без аккаунта можно играть в обычную дуэль: попроси друга создать её.</p></div>`;
+    }
+    const name = `<h3>Твоё имя</h3><input id="duel-name" class="field" maxlength="20" autocomplete="nickname" aria-label="Твоё имя" value="${esc(saved.name || Account.player()?.nick || '')}">`;
     if (invited) {
       return `${top('Назад', 'close', 'Дуэль')}<div class="body narrow in">${message()}<h2 class="name">Тебя зовут на дуэль</h2><p class="sub">Флаги и столицы, двое, одинаковые вопросы</p>${name}
-        ${btn('join', `Войти в комнату ${esc(invited)}`, 'main big')}<p class="fine center" style="margin-top:auto">Регистрация не нужна.</p></div>`;
+        ${btn('join', `Войти в комнату ${esc(invited)}`, 'main big')}<p class="fine center" style="margin-top:auto">Для обычной дуэли регистрация не нужна.</p></div>`;
     }
     return `${top('Назад', 'close', 'Дуэль')}<div class="body narrow in">${message()}<h2 class="name">Дуэль</h2><p class="sub">Двое, одинаковые вопросы, один победитель</p>${name}
       ${btn('setup', 'Создать<small>настроить игру и позвать друга</small>', 'main big')}
@@ -258,7 +273,16 @@
       const where = s.zones.length === 1 ? `В ${CONTINENTS.find((c) => c.id === s.zones[0]).inName}` : 'В выбранных частях света';
       warn = `${where} ${size} ${plural(size, 'страна', 'страны', 'стран')}, а повторов в игре нет. Поэтому будет ${size} ${plural(size, 'вопрос', 'вопроса', 'вопросов')} вместо ${s.n}.`;
     }
-    return `${top('Назад', 'back', saved.room ? 'Настройки' : 'Новая дуэль')}<div class="body narrow in">${message()}
+    const login = Account.player(), kind = saved.room || unrated ? '' : `<h3>Какая игра</h3><div class="two">${login
+      ? `<button data-d="kind" data-v="rated" class="${rated() ? 'on' : ''}" aria-pressed="${!!rated()}">Рейтинговая</button>` : '<button data-d="login">Войти, чтобы играть на рейтинг</button>'}<button data-d="kind" data-v="plain" class="${rated() ? '' : 'on'}" aria-pressed="${!rated()}">Обычная</button></div>`;
+    if (kind && rated()) {
+      return `${top('Назад', 'back', 'Новая дуэль')}<div class="body narrow in">${message()}${kind}
+        <div class="box"><b>Одинаковые правила для всех</b><br>15 вопросов · весь мир · флаг → страна · 10 секунд · 4 варианта · обычная сложность · очки за скорость · без штрафа</div>
+        <div class="pl"><span>Твой рейтинг</span><span id="duel-rating"><b>${rating ?? '…'}</b></span></div>
+        <p class="fine">Нужны аккаунты у обоих. С одним соперником — до 5 рейтинговых игр в день. Вышел или пропал на 60 секунд — поражение.</p>
+        <div class="actions">${btn('create-rated', 'Создать комнату', 'main big')}</div></div>`;
+    }
+    return `${top('Назад', 'back', saved.room ? 'Настройки' : 'Новая дуэль')}<div class="body narrow in">${message()}${kind}
       <div class="preset">${PRESETS.map((p, i) => `<button data-d="preset" data-v="${i}" class="${!own.n && !own.time && Object.entries(p.set).every(([k, v]) => s[k] === v) ? 'on' : ''}">${p.name}<small>${p.note}</small></button>`).join('')}</div>
       <h3>Вопросов</h3>${seg('n', [...ns.map((n) => [n, n]), ['own', 'Своё']], ownN ? 'own' : s.n)}
       ${ownN ? `<label class="own"><input id="duel-n" class="field" type="number" inputmode="numeric" min="1" max="50" value="${s.n}">от 1 до 50</label>` : ''}
@@ -280,14 +304,21 @@
   function drawLobby() {
     const other = rival(), here = other && !other.gone, mine = me();
     const status = (p) => (p.gone ? 'нет в комнате' : p.away > 8000 ? 'нет связи' : p.ready ? 'готов ✓' : 'здесь');
-    return `${top(leaving('Выйти'), 'leave', 'Комната')}<div class="body narrow in">${message()}
+    const r = view.rated, full = r && r.today >= r.max;
+    const person = (p) => (p.slot === view.me ? `<b>${esc(p.name)}</b>` : esc(p.name)) + (r ? ` · ${p.rating}` : '');
+    const game = !r ? `<h3>Игра <em>${view.me === 1 ? 'друг тоже это видит' : 'настраивает создатель'}</em></h3><p style="margin:0">${describe(view.settings)}</p>`
+      : `<h3>Что на кону</h3>${here ? `<div class="stake"><div class="up"><small>победа</small><b>${signed(r.stake.win)}</b></div><div><small>ничья</small><b>${signed(r.stake.draw)}</b></div><div class="dn"><small>поражение</small><b>${signed(r.stake.loss)}</b></div></div>
+        <p class="center" style="margin:8px 0 0">${full ? `Сегодня с этим соперником уже <b>${r.max} из ${r.max}</b>. Новые игры — завтра.` : `Сегодня с этим соперником: игра <b>${r.today + 1} из ${r.max}</b>`}</p>` : '<p style="margin:0">Покажу, когда войдёт соперник: зависит от рейтинга обоих.</p>'}
+        <p class="fine center">15 вопросов · весь мир · 10 секунд · очки за скорость</p>`;
+    const fine = r && here ? '<p class="fine center">Рейтинг начнёт считаться после отсчёта 3-2-1. Выйдешь раньше — ничего не изменится.</p>' : '';
+    return `${top(leaving('Выйти'), 'leave', r ? 'Рейтинговая дуэль' : 'Комната')}<div class="body narrow in">${message()}
       <p class="q" style="margin:4px 0">Код комнаты</p><div class="code"><b>${view.code}</b><span class="fine">друг вводит его в «Дуэль» → «Войти по коду»</span></div>
       ${here ? '' : btn('share', 'Отправить ссылку<small>WhatsApp, сообщения или другое приложение</small>', 'main big') + btn('copy', 'Скопировать ссылку')}
-      <h3>Игроки</h3>${view.players.map((p) => `<div class="pl"><span>${p.slot === view.me ? `<b>${esc(p.name)}</b>` : esc(p.name)}</span><span>${status(p)}</span></div>`).join('')}
+      <h3>Игроки</h3>${view.players.map((p) => `<div class="pl"><span>${person(p)}</span><span>${status(p)}</span></div>`).join('')}
       ${other ? '' : '<div class="pl"><span>Соперник</span><span>ждём…</span></div>'}
-      <h3>Игра <em>${view.me === 1 ? 'друг тоже это видит' : 'настраивает создатель'}</em></h3><p style="margin:0">${describe(view.settings)}</p>
-      <div class="actions">${view.me === 1 ? btn('edit', 'Изменить настройки') : ''}
-      ${here ? btn('ready', mine.ready ? `Ждём: ${esc(other.name)}<small>нажми, чтобы отменить</small>` : 'Готов', `big ${mine.ready ? '' : 'main'}`) : btn('ready', 'Готов<small>можно нажать, когда друг войдёт</small>', 'main big', 'disabled')}</div></div>`;
+      ${game}
+      <div class="actions">${view.me === 1 && !r ? btn('edit', 'Изменить настройки') : ''}
+      ${here ? btn('ready', mine.ready ? `Ждём: ${esc(other.name)}<small>нажми, чтобы отменить</small>` : 'Готов', `big ${mine.ready ? '' : 'main'}`, full ? 'disabled' : '') : btn('ready', 'Готов<small>можно нажать, когда друг войдёт</small>', 'main big', 'disabled')}${fine}</div></div>`;
   }
 
   const head = (n) => {
@@ -341,19 +372,21 @@
   // соперник пропал: после минуты можно завершить
   function awayBox() {
     const b = rival();
+    if (view.rated) return '';   // победа засчитается сама
     if (b.away < 60000 || Date.now() < waitUntil) return '';
     return `<div class="actions"><p class="fine center">${esc(b.name)}: нет связи больше минуты</p>${btn('wait', 'Подождать ещё')}${btn('finish', 'Завершить игру', 'main big')}</div>`;
   }
 
   function drawPause() {
     return `${head(Math.min(view.done, view.total - 1))}<div class="time"></div><div class="body narrow in">${message()}<h2 class="name" style="margin-top:20vh">Пауза</h2>
-      <p class="center">${esc(rival().name)}: связь пропала.<br>Игра продолжится сама с того же места.</p>${awayBox()}</div>`;
+      <p class="center">${esc(rival().name)}: связь пропала.<br>Игра продолжится сама с того же места.</p>${view.rated ? '<p id="duel-away" class="center"></p><p class="fine center">Выйдешь раньше — засчитается поражение тебе.</p>' : ''}${awayBox()}</div>`;
   }
 
   function drawResult() {
     const a = me(), b = rival(), s = view.settings;
-    const title = view.winner === 0 ? 'Ничья!' : view.winner === view.me ? 'Победа!' : `Победа: ${esc(b.name)}`;
-    const why = view.reason === 'left' ? (view.winner === view.me ? `${esc(b.name)}: выход из игры` : 'Ты вышел из игры') : view.reason === 'away' ? 'Игра завершена: соперник не вернулся' : a.score === b.score && view.winner ? 'Счёт равный, решила скорость' : '';
+    const r = view.rated, off = r && view.reason === 'cancel', d = r?.result, full = r && r.today >= r.max;
+    const title = off ? 'Игра отменена' : view.winner === 0 ? 'Ничья!' : view.winner === view.me ? 'Победа!' : `Победа: ${esc(b.name)}`;
+    const why = off ? 'Связь пропала у обоих, рейтинг не изменился' : r && view.reason === 'away' ? (view.winner === view.me ? `${esc(b.name)}: не вернулся за 60 секунд` : 'Связь пропала больше чем на 60 секунд') : view.reason === 'left' ? (view.winner === view.me ? `${esc(b.name)}: выход из игры` : 'Ты вышел из игры') : view.reason === 'away' ? 'Игра завершена: соперник не вернулся' : a.score === b.score && view.winner ? 'Счёт равный, решила скорость' : '';
     const cell = (p) => `<div class="${view.winner === p.slot ? 'win' : ''}"><span>${esc(p.name)}</span><b>${p.score}</b><small>верно ${p.good} из ${view.done}${view.done ? `<br>в среднем ${seconds(p.avg)}` : ''}</small></div>`;
     const ans = (r, slot) => {
       const x = r.answers.find((y) => y.slot === slot);
@@ -367,11 +400,11 @@
     const mine = view.review.filter((r) => !good(r, view.me)), theirs = view.review.filter((r) => good(r, view.me) && !good(r, b.slot));
     const again = b.gone ? `<p class="fine center">${esc(b.name)}: больше не в комнате</p>` : b.ready && !a.ready ? `<p class="fine center" role="status">${esc(b.name)} хочет реванш</p>` : '';
     return `${top('На главную', 'leave-now', 'Дуэль окончена')}<div class="body narrow in">${message()}<h2 class="name" style="margin-top:4px">${title}</h2>
-      ${why ? `<p class="sub">${why}</p>` : ''}<div class="res">${cell(a)}${cell(b)}</div><p class="fine center">${describe(s)}</p>
+      ${why ? `<p class="sub">${why}</p>` : ''}<div class="res">${cell(a)}${cell(b)}</div>${d ? `<div class="delta"><small>рейтинг</small><b>${d.from} → ${d.to}</b><span>${signed(d.to - d.from)}</span></div>` : ''}<p class="fine center">${describe(s)}</p>
       ${mine.length ? `<h3>Твои ошибки <em>добавлены в «Повторить»</em></h3>${mine.map((r) => row(r, `ты: ${ans(r, view.me)} · ${esc(b.name)}: ${ans(r, b.slot)}`)).join('')}` : view.done ? '<p class="verdict ok">Ни одной ошибки!</p>' : ''}
       ${theirs.length ? `<h3>Ошибся только соперник</h3>${theirs.map((r) => row(r, `${esc(b.name)}: ${ans(r, b.slot)}`)).join('')}` : ''}
-      <div class="actions">${again}${b.gone ? '' : btn('ready', a.ready ? `Ждём: ${esc(b.name)}<small>нажми, чтобы отменить</small>` : 'Реванш', `big ${a.ready ? '' : 'main'}`)}
-      ${view.me === 1 && !b.gone ? btn('edit', 'Изменить настройки') : ''}${b.gone ? btn('again', 'Новая дуэль', 'main big') : ''}</div></div>`;
+      <div class="actions">${full && !b.gone ? `<p class="fine center">Сегодня с этим соперником уже ${r.max} из ${r.max}. Новые рейтинговые игры — завтра.</p>` : again}${b.gone || full ? '' : btn('ready', a.ready ? `Ждём: ${esc(b.name)}<small>нажми, чтобы отменить</small>` : r ? `Реванш<small>победа ${signed(r.stake.win)} · поражение ${signed(r.stake.loss)} · игра ${r.today + 1} из ${r.max}</small>` : 'Реванш', `big ${a.ready ? '' : 'main'}`)}
+      ${view.me === 1 && !b.gone && !r ? btn('edit', 'Изменить настройки') : ''}${b.gone || full ? btn('again', 'Новая дуэль', 'main big') : ''}</div></div>`;
   }
 
   // Рисуем, только когда меняется то, что видно: иначе сбивались бы касания и прокрутка.
@@ -385,7 +418,7 @@
       const p = phase(), q = view.question;
       if (p === 'ask' && local.key !== q.key) begin(q);
       const people = view.players.map((x) => [x.name, x.ready, x.gone, x.answered, x.score, x.away > 8000, x.away >= 60000]);
-      key = JSON.stringify([p, view.game, p === 'reveal' ? view.last.q : q?.q, p === 'ask' || p === 'wait' ? local.picks : 0, people, view.settings, lost, Date.now() < waitUntil, Date.now() < sureUntil]);
+      key = JSON.stringify([p, view.game, p === 'reveal' ? view.last.q : q?.q, p === 'ask' || p === 'wait' ? local.picks : 0, people, view.settings, lost, Date.now() < waitUntil, Date.now() < sureUntil, view.rated && !playing() ? [view.rated, view.players.map((x) => x.rating)] : 0]);
       html = {
         lobby: drawLobby, finished: drawResult, pause: drawPause, reveal: drawReveal, ask: () => drawAsk(p) + (rival().away >= 60000 ? awayBox() : ''), wait: () => drawAsk(p) + awayBox(),
         count: () => `${head(q.q)}<div class="time"></div><div class="body narrow in">${message()}<p class="q">${q.q ? 'Продолжаем' : 'Приготовься'}</p><div id="duel-count" class="big3">3</div><p class="fine center">${describe(view.settings)}</p></div>`,
@@ -418,7 +451,7 @@
   }
   async function share() {
     if (!navigator.share) return copy();
-    try { await navigator.share({ title: 'Кругосветка: дуэль', text: `Вызываю тебя на дуэль: флаги и столицы. Код комнаты ${view.code}`, url: link() }); }
+    try { await navigator.share({ title: 'Кругосветка: дуэль', text: view.rated ? `Вызываю тебя на рейтинговую дуэль: флаги стран. Нужен аккаунт. Код комнаты ${view.code}` : `Вызываю тебя на дуэль: флаги и столицы. Код комнаты ${view.code}`, url: link() }); }
     catch (e) { if (e.name !== 'AbortError') copy(); }
   }
 
@@ -442,13 +475,41 @@
       if ($('#duel-code')) { $('#duel-code').value = typed; $('#duel-code').focus(); }
       return;
     }
-    await ask({ do: 'join', code: typed, name: saved.name }, () => { if ($('#duel-code')) $('#duel-code').value = typed; });
+    await enterRoom(typed);
   }
-  async function ask(body, after) {
+  // Сначала входим как обычно. Рейтинговая комната ответит, что нужен аккаунт.
+  async function enterRoom(code) {
+    const back = () => { if ($('#duel-code')) $('#duel-code').value = code; };
+    let need = needLogin === code;
+    if (!need) await ask({ do: 'join', code, name: saved.name }, back, (e) => { need = e.id === 'rated'; return need; });
+    if (!need) return;
+    needLogin = false;
+    if (Account.player()) await ask({ do: 'join', code, account: Account.player().token }, back);
+    if (!saved.room && !Account.player()) { needLogin = code; draw(true); }
+  }
+  // За входом в аккаунт и обратно на то же место.
+  function toLogin() {
+    const code = needLogin, at = page;
+    close();
+    Account.open(() => {
+      openDuel();
+      if (saved.room) return;
+      page = at; needLogin = code;
+      if (at === 'setup') loadRating();
+      draw(true);
+      if (code && Account.player()) enterRoom(code);
+    });
+  }
+  async function loadRating() {
+    if (!Account.player()) return;
+    try { rating = await Account.rating(); unrated = rating === undefined; } catch (e) { if (e.id === 'auth') Account.lapsed(); }
+    if (page === 'setup' && !box.hidden && !saved.room) { const el = $('#duel-rating b'); if (el && Account.player() && !unrated) el.textContent = rating ?? '…'; else draw(true); }
+  }
+  async function ask(body, after, quiet) {
     if (busy) return;
     busy = true;
     note = '';
-    try { enter(await call(body)); } catch (e) { note = e.message; draw(true); after?.(); }
+    try { enter(await call(body)); } catch (e) { if (e.id === 'auth') Account.lapsed(); if (!quiet?.(e)) { note = e.message; draw(true); after?.(); } }
     busy = false;
   }
 
@@ -458,7 +519,7 @@
     if (r) call({ do: 'leave', code: r.code, token: r.token }).catch(() => {});
     close();
   }
-  function close() { note = ''; invited = ''; page = ''; shown = ''; App.close(); label(); }
+  function close() { note = ''; invited = ''; needLogin = false; page = ''; shown = ''; App.close(); label(); }
 
   const set = (x) => { saved.settings = { ...saved.settings, ...x }; keep(); draw(true); };
   function number(el, min, max) { return Math.min(max, Math.max(min, Math.round(+el.value) || min)); }
@@ -469,8 +530,12 @@
     const { d, v } = t.dataset, s = saved.settings;
     if (d === 'close') close();
     else if (d === 'pick') pick(+v);
-    else if (d === 'setup') { if (readName()) { note = ''; own = {}; page = 'setup'; draw(true); window.scrollTo(0, 0); } }
+    else if (d === 'setup') { if (readName()) { note = ''; own = {}; page = 'setup'; draw(true); window.scrollTo(0, 0); loadRating(); } }
     else if (d === 'join') join();
+    else if (d === 'login') toLogin();
+    else if (d === 'no-login') { needLogin = false; note = ''; draw(true); }
+    else if (d === 'kind') { saved.kind = v; keep(); note = ''; draw(true); }
+    else if (d === 'create-rated') ask({ do: 'create', rated: true, account: Account.player()?.token });
     else if (d === 'back') { note = ''; page = saved.room ? 'room' : 'entry'; draw(true); }
     else if (d === 'create') ask({ do: 'create', name: saved.name, settings: { ...s, n: Math.min(s.n, poolSize(s.zones)) } });
     else if (d === 'save') { page = 'room'; act({ do: 'settings', settings: { ...s, n: Math.min(s.n, poolSize(s.zones)) } }).then(() => draw(true)); }
@@ -480,9 +545,9 @@
     else if (d === 'ready') act({ do: 'ready', on: !me().ready });
     else if (d === 'finish') act({ do: 'finish' });
     else if (d === 'wait') { waitUntil = Date.now() + 60000; draw(true); }
-    else if (d === 'leave') { if (Date.now() < sureUntil) { sureUntil = 0; leave(); } else { sureUntil = Date.now() + 3000; draw(true); } }
+    else if (d === 'leave') { if (Date.now() < sureUntil) { sureUntil = 0; leave(); } else { sureUntil = Date.now() + 3000; if (view?.rated && playing() && !(phase() === 'count' && !view.done)) note = 'Выйдешь сейчас — засчитается поражение.'; draw(true); note = ''; } }
     else if (d === 'leave-now') leave();
-    else if (d === 'again') { const r = saved.room; drop(''); call({ do: 'leave', code: r.code, token: r.token }).catch(() => {}); page = 'setup'; own = {}; draw(true); }
+    else if (d === 'again') { const r = saved.room; drop(''); call({ do: 'leave', code: r.code, token: r.token }).catch(() => {}); page = 'setup'; own = {}; draw(true); loadRating(); }
     else if (d === 'preset') { own = {}; set(PRESETS[v].set); }
     else if (d === 'n') { own.n = v === 'own'; if (own.n) draw(true); else set({ n: +v }); }
     else if (d === 'time') { own.time = v === 'own'; if (own.time) set({ time: s.time || 20 }); else set({ time: +v }); }

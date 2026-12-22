@@ -10,18 +10,6 @@ const ACCOUNT_ACTIONS = ['register', 'login', 'recover', 'account', 'password', 
 
 function act_account(array $in): array
 {
-    try {
-        return run_account($in);
-    } catch (PDOException $e) {
-        // таблиц аккаунтов ещё нет: страницу проверки не открывали после обновления сервера
-        if (($e->errorInfo[1] ?? 0) !== 1146) throw $e;
-        schema();
-        return run_account($in);
-    }
-}
-
-function run_account(array $in): array
-{
     return match ($in['do']) {
         'register' => act_register($in),
         'login' => act_login($in),
@@ -212,7 +200,7 @@ function act_owner(array $in, array $me): array
     switch ($in['do']) {
         case 'account':
             $list = sql('SELECT id, device, seen_at FROM kv_tokens WHERE user_id = ? AND seen_at > ? ORDER BY seen_at DESC', [$id, now_ms() - TOKEN_LIFE])->fetchAll();
-            return ['nick' => $me['nick'], 'now' => now_ms(), 'devices' => array_map(fn ($t) => ['name' => $t['device'], 'seen' => $t['seen_at'], 'me' => $t['id'] === $me['token_id']], $list)];
+            return ['nick' => $me['nick'], 'rating' => rating_of($id), 'now' => now_ms(), 'devices' => array_map(fn ($t) => ['name' => $t['device'], 'seen' => $t['seen_at'], 'me' => $t['id'] === $me['token_id']], $list)];
         case 'pull':
             $p = sql('SELECT rev, body FROM kv_progress WHERE user_id = ?', [$id])->fetch();
             if (!$p) return ['rev' => 0, 'body' => null];
@@ -245,7 +233,7 @@ function act_owner(array $in, array $me): array
             return [];
         case 'delete':
             confirm($in, $me);
-            sql('DELETE FROM kv_users WHERE id = ?', [$id]);   // входы и прогресс удаляются вместе с ним
+            retry(fn () => sql('DELETE FROM kv_users WHERE id = ?', [$id]));   // входы, прогресс и рейтинг удаляются вместе с ним, в играх соперников остаётся пустое место
             return [];
     }
     throw new Refusal('do', 'Непонятный запрос.');

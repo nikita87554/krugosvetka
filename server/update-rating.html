@@ -1,0 +1,26 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Обновление сервера: рейтинг</title>
+<style>body{font:18px/1.55 Georgia,serif;max-width:720px;margin:30px auto;padding:0 18px;background:#f3e8ca;color:#1f3a4d}h1,h2{line-height:1.2}h2{margin-top:34px;border-top:2px solid;padding-top:14px}code{background:#fbf4df;padding:1px 5px;border:1px solid #1f3a4d55}pre{background:#fbf4df;border:2px solid;padding:10px;overflow:auto}.w{border:2px dashed #b8442c;padding:8px 14px;margin:14px 0}li{margin:7px 0}</style>
+<h1>Обновление сервера: рейтинг</h1>
+<p>Минут десять. Ставь только после обновления с аккаунтами. Всё делается в папке <code>duel</code> и в базе с окончанием <code>_duel</code>.</p>
+<div class="w"><b>Папку и базу магазина не открывай и не меняй.</b> Если панель показывает не то, что написано здесь, остановись и напиши мне.</div>
+
+<h2>1. Резервная копия</h2>
+<ol><li>Панель Beget → «MySQL» → у базы <code>…_duel</code> открой phpMyAdmin.</li>
+<li>Слева выбери эту базу, сверху «Экспорт», способ «Быстрый», формат SQL, «Вперёд». Проверь, что файл не пустой. В нём аккаунты и прогресс: никому не присылай.</li>
+<li>В файловом менеджере в папке <code>duel</code> скачай к себе <code>config.php</code>. В нём пароль: тоже никому не присылай.</li></ol>
+
+<h2>2. Загрузи новую версию</h2>
+<ol><li>В папку <code>duel</code> загрузи <code>duel-server-rating.zip</code> и распакуй туда же с заменой файлов.</li>
+<li><code>config.php</code> в архиве нет, менять его не нужно.</li>
+<li>Открой <code>https://duel.barefootcomfort.kz/</code>. Должно быть «Сервер работает». В этот момент добавляются три таблицы рейтинга, остальные не меняются.</li></ol>
+
+<h2>3. Проверь</h2>
+<ol><li>Впиши на этой странице свой ключ.</li>
+<li>В первом списке должно быть девять галочек. Новая — «Пробная рейтинговая игра: рейтинг посчитан».</li>
+<li>Напиши мне «Рейтинг загружен». Пароль, ключ и код приглашения не присылай.</li></ol>
+
+<h2>Как вернуть прежнюю версию</h2>
+<ol><li>В папку <code>duel</code> загрузи <code>duel-server-update.zip</code> и распакуй с заменой. Это версия с аккаунтами, но без рейтинга.</li>
+<li>Открой адрес сервера: снова восемь галочек.</li>
+<li><code>config.php</code> и базу не трогай. Аккаунты, прогресс и рейтинг сохранятся.</li></ol>
+<p>Рейтинговые игры, которые шли во время возврата, не засчитаются. Копия базы пригодится, только если испортятся сами таблицы. Тогда напиши мне, прежде чем её загружать.</p></html>

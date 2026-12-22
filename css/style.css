@@ -228,6 +228,15 @@ body.playing .screen{display:flex;flex-direction:column;min-height:calc(100dvh -
 .err{display:flex;gap:10px;align-items:center;border-bottom:1.5px dashed var(--ink);padding:7px 0;font-size:14px;line-height:1.3}
 .err img{flex:none;width:46px;border:1px solid var(--ink)}
 
+/* рейтинговая дуэль */
+.two+.preset{margin-top:14px}
+.stake{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0}
+.stake div{border:2px solid var(--ink);background:var(--paper2);text-align:center;padding:6px}
+.stake small{display:block;font-style:italic;font-size:13px}.stake b{font:700 28px/1.15 Osw,sans-serif}
+.stake .up b{color:#2e7d32}.stake .dn b{color:#b3261e}
+.delta{display:grid;grid-template-columns:1fr auto;align-items:center;background:var(--ink);color:var(--paper2);padding:8px 16px;margin-top:10px}
+.delta small{grid-column:1/-1;font-style:italic}.delta b{font:700 28px/1.1 Osw,sans-serif}.delta span{font:700 30px/1 Osw,sans-serif;color:var(--gold)}
+
 /* серия дней, блиц, враги */
 .streak{text-align:center;font-style:italic;margin:12px 0 0}
 .streak b{font:700 18px Osw,sans-serif;text-transform:uppercase;color:var(--red)}

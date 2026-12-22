@@ -149,6 +149,7 @@ function in_room_once(string $code, callable $work)
         if (!$row) throw new Refusal('room', 'Такой комнаты нет. Проверь код: комнаты живут сутки.', 404);
         $row['settings'] = json_decode($row['settings'], true);
         $row['questions'] = json_decode($row['questions'] ?? '[]', true);
+        $row['rated'] = sql('SELECT * FROM kv_rated WHERE room_id = ?', [$row['id']])->fetch() ?: null;
         $row['players'] = [];
         foreach (sql('SELECT * FROM duel_players WHERE room_id = ? ORDER BY slot', [$row['id']]) as $p) $row['players'][$p['slot']] = $p;
         $result = $work($row);
@@ -196,7 +197,10 @@ function tick(array &$room, int $now): void
     $here = fn (int $ms) => count(array_filter($room['players'], fn ($p) => !$p['gone'] && $now - $p['seen_at'] < $ms)) === 2;
     $limit = $room['settings']['time'] * 1000;
 
-    if (in_array($room['state'], ['lobby', 'finished'], true) && $here(10000) && $room['players'][1]['ready'] && $room['players'][2]['ready']) {
+    $go = in_array($room['state'], ['lobby', 'finished'], true) && $here(10000) && $room['players'][1]['ready'] && $room['players'][2]['ready'];
+    if ($go && $room['rated'] && !rated_start($room, $now)) {
+        foreach ([1, 2] as $slot) change_player($room, $slot, ['ready' => 0]);
+    } elseif ($go) {
         $qs = make_questions($room['settings'], json_decode($room['prev_codes'] ?? '[]', true));
         sql('DELETE FROM duel_answers WHERE room_id = ?', [$room['id']]);
         foreach ([1, 2] as $slot) change_player($room, $slot, ['ready' => 0]);
@@ -209,6 +213,8 @@ function tick(array &$room, int $now): void
         if (count($got) === 2 || $late) {
             foreach ([1, 2] as $slot) if (!isset($got[$slot])) put_answer($room, $slot, null, null, $limit);
             change($room, ['state' => 'reveal', 'done' => $room['q'] + 1, 'reveal_at' => $now]);
+            // рейтинг считаем сразу после последнего ответа: приложения могут закрыть раньше, чем покажется итог
+            if ($room['rated'] && game_over($room)) settle($room, 'end', leader($room));
         }
     }
     if ($room['state'] === 'reveal') {
@@ -251,14 +257,18 @@ function totals(array $room): array
     return $t;
 }
 
+function leader(array $room): int
+{
+    $t = totals($room);
+    $by = $t[1]['score'] <=> $t[2]['score'];
+    if ($by === 0 && $t[1]['good'] + $t[2]['good'] > 0) $by = $t[2]['avg'] <=> $t[1]['avg'];   // при равном счёте — кто быстрее
+    return $by > 0 ? 1 : ($by < 0 ? 2 : 0);
+}
+
 function finish(array &$room, string $reason, int $winner = 0): void
 {
-    if (!$winner) {
-        $t = totals($room);
-        $by = $t[1]['score'] <=> $t[2]['score'];
-        if ($by === 0 && $t[1]['good'] + $t[2]['good'] > 0) $by = $t[2]['avg'] <=> $t[1]['avg'];   // при равном счёте — кто быстрее
-        $winner = $by > 0 ? 1 : ($by < 0 ? 2 : 0);
-    }
+    $winner = $winner ?: leader($room);
+    if ($room['rated']) settle($room, $reason, $winner);
     change($room, ['state' => 'finished', 'reason' => $reason, 'winner' => $winner]);
 }
 
@@ -278,6 +288,7 @@ function view(array $room, int $me, int $now): array
             + ($t ? ['score' => $t[$slot]['score'], 'good' => $t[$slot]['good'], 'avg' => $t[$slot]['avg']] : []);
     }
     $out = ['now' => $now, 'code' => $room['code'], 'state' => $room['state'], 'settings' => $s, 'me' => $me, 'players' => $players, 'game' => $room['game']];
+    if ($room['rated']) $out = rated_view($room, $me, $now, $out);
     if (!$played) return $out;
     $out += ['total' => count($room['questions']), 'done' => $room['done'], 'reason' => $room['reason'], 'winner' => $room['winner']];
 
@@ -342,26 +353,31 @@ function play(string $do, string $code, string $token, array $in): array
         if (!$me) throw new Refusal('token', 'Ты уже не в этой комнате.', 403);
         $now = now_ms();
         $other = 3 - $me;
+        if ($room['rated']) rated_presence($room, $me, $now);
         if ($do !== 'leave') change_player($room, $me, ['seen_at' => $now, 'gone' => 0]);
         tick($room, $now);
 
         if ($do === 'ready' && in_array($room['state'], ['lobby', 'finished'], true)) {
+            if ($room['rated'] && ($in['on'] ?? null) === true) rated_allowed($room, $now);
             change_player($room, $me, ['ready' => ($in['on'] ?? null) === true && isset($room['players'][2]) ? 1 : 0]);
         } elseif ($do === 'answer') {
             take_answer($room, $me, $in, $now);
         } elseif ($do === 'settings') {
+            if ($room['rated']) throw new Refusal('rated', 'В рейтинговой игре правила одинаковые для всех.', 409);
             if ($me !== 1) throw new Refusal('host', 'Настройки меняет создатель комнаты.', 403);
             if (playing($room)) throw new Refusal('busy', 'Настройки можно изменить после игры.', 409);
             foreach (array_keys($room['players']) as $slot) change_player($room, $slot, ['ready' => 0]);
             change($room, ['settings' => clean_settings($in['settings'] ?? null), 'state' => 'lobby']);
         } elseif ($do === 'finish' && playing($room)) {
             $p = $room['players'][$other];
+            if ($room['rated']) throw new Refusal('here', 'Если соперник не вернётся за 60 секунд, победа засчитается сама.', 409);
             if (!$p['gone'] && $now - $p['seen_at'] < GIVE_UP) throw new Refusal('here', 'Соперник ещё может вернуться.', 409);
             finish($room, 'away', $me);
         } elseif ($do === 'leave') {
             change_player($room, $me, ['gone' => 1, 'ready' => 0]);
-            if (playing($room)) finish($room, 'left', $other);
-            elseif ($me === 1) change($room, ['state' => 'closed']);
+            if (playing($room)) $room['rated'] ? rated_leave($room, $me, $now) : finish($room, 'left', $other);
+            // после рейтинговой игры комнату не закрываем: второй ещё смотрит, как изменился рейтинг
+            elseif ($me === 1 && !($room['rated'] && $room['state'] === 'finished')) change($room, ['state' => 'closed']);
             return ['left' => true];
         }
         tick($room, $now);
@@ -372,6 +388,11 @@ function play(string $do, string $code, string $token, array $in): array
 function act_create(array $in): array
 {
     limit('create', 20, 600);
+    if (($in['rated'] ?? null) === true) {
+        [$code, $token] = create_rated(rated_player($in));
+        sweep(true);
+        return in_room($code, fn (array $room) => ['token' => $token] + view($room, 1, now_ms()));
+    }
     $name = clean_name($in['name'] ?? null);
     $settings = clean_settings($in['settings'] ?? null);
     sweep(true);
@@ -379,7 +400,7 @@ function act_create(array $in): array
     return in_room($code, fn (array $room) => ['token' => $token] + view($room, 1, now_ms()));
 }
 
-function new_room(string $name, array $settings): array
+function new_room(string $name, array $settings, ?callable $more = null): array
 {
     for ($try = 0; ; $try++) {
         $code = '';
@@ -391,22 +412,28 @@ function new_room(string $name, array $settings): array
             if ($e->getCode() !== '23000' || $try > 4) throw $e;   // такой код уже занят
         }
     }
-    [$token] = add_player((int) db()->lastInsertId(), 1, $name);
+    $id = (int) db()->lastInsertId();
+    if ($more) $more($id);
+    [$token] = add_player($id, 1, $name);
     return [$code, $token];
 }
 
 function act_join(string $code, array $in): array
 {
     limit('join', 30, 60);
-    return join_room($code, clean_name($in['name'] ?? null));
+    // приложение сначала входит как обычно. Если комната рейтинговая, повторяет с аккаунтом: имя тогда — ник
+    $me = isset($in['account']) ? rated_player($in) : null;
+    return join_room($code, $me ? $me['nick'] : clean_name($in['name'] ?? null), $me);
 }
 
-function join_room(string $code, string $name): array
+function join_room(string $code, string $name, ?array $account = null): array
 {
-    return in_room($code, function (array &$room) use ($name) {
+    return in_room($code, function (array &$room) use ($name, $account) {
+        if ($room['rated'] && !$account) rated_player([]);   // откажет и объяснит
         if ($room['state'] === 'closed') throw new Refusal('closed', 'Создатель закрыл эту комнату. Попроси новую ссылку.', 410);
         $second = $room['players'][2] ?? null;
         if (playing($room) || ($second && !$second['gone'])) throw new Refusal('full', 'В комнате уже двое.', 409);
+        if ($room['rated']) rated_sit($room, $account);
         [$token, $p] = add_player($room['id'], 2, $name);
         $room['players'][2] = $p;
         change_player($room, 1, ['ready' => 0]);
@@ -435,7 +462,7 @@ function take_answer(array &$room, int $me, array $in, int $now): void
     if ($empty && (!$limit || $passed < $limit - 700)) return;   // «время вышло» раньше времени
     $ms = $in['ms'] ?? null;
     if (!is_int($ms)) throw new Refusal('answer', 'Нет времени ответа.');
-    // Телефон не мог думать дольше, чем прошло, и сеть не могла задержать ответ больше чем на NET.
-    $ms = max(150, $passed - NET, min($ms, $passed));
+    // Телефон не мог думать дольше, чем прошло, и сеть не могла задержать ответ больше чем на NET. В рейтинговой игре запас меньше.
+    $ms = max(150, $passed - ($room['rated'] ? RATED_NET : NET), min($ms, $passed));
     put_answer($room, $me, $pick[0], $pick[1], $empty ? $limit : ($limit ? min($ms, $limit) : $ms));
 }

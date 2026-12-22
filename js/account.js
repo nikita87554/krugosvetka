@@ -20,6 +20,7 @@ const Account = (() => {
   // Последняя прочитанная версия. Только в памяти: после перезапуска всё читается заново.
   let seen = null;      // { rev, body }
   let view = '', pending = null, code = '', devices = null, steps = null, note = '', busy = false;
+  let after = null;     // куда вернуться, если сюда пришли из дуэли
 
   const keep = () => store(KEY, me);
   const text = (s) => stable({ ...JSON.parse(cloudText(s)), settings: s.settings });
@@ -241,7 +242,7 @@ const Account = (() => {
     if (me === owner && view === 'me') repaint(note);
   }
 
-  function openMe(message = '') { devices = null; show('me', message); loadDevices(); }
+  function openMe(message = '') { if (after) return closeAccount(); devices = null; show('me', message); loadDevices(); }
   function openAccount() {
     App.open('#account');
     if (!me) show('entry'); else if (me.expired) show('login'); else openMe();
@@ -251,6 +252,9 @@ const Account = (() => {
     box.innerHTML = '';   // чтобы пароли и код не оставались на странице
     App.close();
     paint();
+    const back = after;
+    after = null;
+    back?.();
   }
 
   // Вошли: если здесь уже есть чей-то прогресс, сначала спрашиваем, чей он.
@@ -493,6 +497,11 @@ const Account = (() => {
 
   return {
     init,
+    // для рейтинговой дуэли: ник и токен входа
+    player: () => (me && !me.expired ? { nick: me.nick, token: me.token } : null),
+    rating: async () => (await call('account', { token: me.token })).rating,
+    lapsed: () => { if (me) { me.expired = true; keep(); paint(); } },
+    open: (back) => { after = back; openAccount(); },
     now: () => { run(); },
     on: () => !!me,
     foreign: () => !!me && !me.own,   // вошёл не владелец прогресса: GitHub этого устройства не трогаем

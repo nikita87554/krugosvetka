@@ -1,11 +1,13 @@
 'use strict';
-(() => {
+const App = (() => {
   const KEY = 'krugosvetka.v1';
   const $ = (s) => document.querySelector(s);
   const emptyState = () => ({ v: 1, settings: { mode: 'flags', zoom: 'world', ask: 'mix' }, progress: { flags: {}, capitals: {}, both: {} }, confused: { flag: {}, capital: {} }, days: [],
     // learn — показаны, но ещё не прошли проверку: { c: код, w: через сколько карточек спросить }
     // place — карточка, на которой остановились, отдельно для каждого режима и части света
-    learn: { flags: [], capitals: [], both: [] }, place: { flags: {}, capitals: {}, both: {} } });
+    learn: { flags: [], capitals: [], both: [] }, place: { flags: {}, capitals: {}, both: {} },
+    // missed — ошибки в играх в странах, которые ещё не учил: { код: когда }. В «Повторить» они начинаются с картины
+    missed: { flags: {}, capitals: {}, both: {} } });
   const ASK = [
     { id: 'choice', name: '4 варианта', note: 'Всегда четыре варианта. Страны на карте остаются бледными: для ярких цветов нужен ответ без вариантов.' },
     { id: 'self', name: 'Вспоминать самому', note: 'Без вариантов: вспоминаешь, открываешь ответ и ставишь оценку.' },
@@ -15,6 +17,7 @@
   let state = load();
   let session = null;   // идущее занятие
   let popup = null;     // карточка, открытая с карты
+  let screen = null;    // открытая игра (дуэль, блиц): раздел страницы
 
   function load() {
     try {
@@ -45,6 +48,7 @@
     if (!MAP.views[base.settings.zoom]) base.settings.zoom = 'world';
     delete base.settings.batch;
     for (const m of MODES) {
+      for (const [code, t] of Object.entries(data.missed?.[m.id] || {})) if (BY_CODE[code] && !base.progress[m.id][code] && t > 0) base.missed[m.id][code] = +t;
       const list = data.learn?.[m.id], place = data.place?.[m.id];
       for (const x of Array.isArray(list) ? list : []) {
         if (BY_CODE[x?.c] && !base.progress[m.id][x.c] && !base.learn[m.id].some((y) => y.c === x.c)) base.learn[m.id].push({ c: x.c, w: +x.w || 0, t: +x.t || 0 });
@@ -81,7 +85,9 @@
   const contName = (id) => CONTINENTS.find((c) => c.id === id).name;
   // пройдена — показана и хотя бы раз верно отвечена
   const passedCount = (m, z) => zoneList(z).filter((c) => cards(m)[c.code]).length;
-  const dueList = (m, z = 'world', now = Date.now()) => Object.keys(cards(m)).filter((code) => BY_CODE[code] && inZone(code, z) && cards(m)[code].due <= now);
+  const dueList = (m, z = 'world', now = Date.now()) => [
+    ...Object.keys(cards(m)).filter((code) => BY_CODE[code] && inZone(code, z) && cards(m)[code].due <= now),
+    ...Object.keys(state.missed[m]).filter((code) => inZone(code, z) && !cards(m)[code])];
 
   // ---------- главный экран ----------
 
@@ -108,7 +114,7 @@
     const next = Math.min(...zoneList(z).map((c) => cards(m)[c.code]?.due).filter((d) => d > Date.now()));
     const small = [!due && Number.isFinite(next) && `по расписанию ${when(next)}, но можно и сейчас`, elsewhere && `в других частях света ждут ещё ${elsewhere}`].filter(Boolean).join(' · ');
     const review = $('#review');
-    review.hidden = !passed;
+    review.hidden = !passed && !due;
     review.dataset.start = due ? 'review' : 'practice';
     review.innerHTML = (due ? `Повторить: ${due}` : 'Повторить ещё раз') + (small ? `<small>${small}</small>` : '');
 
@@ -171,6 +177,7 @@
 
   // kind: learn — новые страны, review — по расписанию, practice — просто ещё раз
   function start(kind) {
+    if (screen) return;
     session = { mode: mode(), zone: zone(), kind, item: null, retry: [], seen: new Set(), last: null, count: 0, bright: [] };
     document.body.classList.add('playing');
     $('#home').hidden = $('.hero').hidden = true;
@@ -225,10 +232,10 @@
     const s = session, p = slot() && state.place[s.mode][slot()];
     if (!p?.item) return false;
     const { item } = p, card = cards(s.mode)[item.code];
-    if (Array.isArray(p.retry)) s.retry = p.retry.filter((x) => cards(s.mode)[x?.c]);
+    if (Array.isArray(p.retry)) s.retry = p.retry.filter((x) => cards(s.mode)[x?.c] || state.missed[s.mode][x?.c]);
     if (!p.graded) {
       // эту страну могли уже пройти в другом месте, например в «Весь мир»
-      if (item.kind === 'intro' && (card || state.learn[s.mode].some((x) => x.c === item.code))) return false;
+      if (item.kind === 'intro' && (card || (s.kind === 'learn' ? state.learn[s.mode].some((x) => x.c === item.code) : !state.missed[s.mode][item.code]))) return false;
       if (item.kind === 'check' && card) return false;
       if (item.kind === 'review' && !(card && (item.repeat || card.due <= Date.now()))) return false;
     }
@@ -281,6 +288,7 @@
     if (!code) return;
     for (const x of list) if (x.c !== code) x.w--;
     if (s.kind === 'learn') s.item = { code, kind: back ? 'check' : 'intro' };
+    else if (!all[code]) s.item = { code, kind: back ? 'check' : 'intro' };   // ошибка в игре, страну ещё не учил
     else {
       const early = all[code].due > Date.now();
       s.item = { code, kind: 'review', repeat: !!back && early, extra: !back && early };
@@ -424,7 +432,7 @@
     const s = session, item = current();
     if (!item) return;
     if (item.kind === 'intro' && !cards(s.mode)[item.code]) {   // могли пройти на другом устройстве
-      const list = state.learn[s.mode];
+      const list = s.kind === 'learn' ? state.learn[s.mode] : s.retry;
       putBack(list, item.code, list.filter((x) => inZone(x.c, s.zone)));
     }
     s.count++;
@@ -450,11 +458,13 @@
     if (item.kind === 'check' && card) Object.assign(item, { kind: 'review', extra: true });
     if (item.kind === 'check') {
       // новая страна считается пройденной только после верного ответа
-      const list = state.learn[s.mode];
+      const list = s.kind === 'learn' ? state.learn[s.mode] : s.retry;
       if (value === AGAIN) putBack(list, item.code, list.filter((x) => inZone(x.c, s.zone)));
       else {
         all[item.code] = schedule(card, value, now, recalled);
-        state.learn[s.mode] = list.filter((x) => x.c !== item.code);
+        delete state.missed[s.mode][item.code];
+        state.learn[s.mode] = state.learn[s.mode].filter((x) => x.c !== item.code);
+        s.retry = s.retry.filter((x) => x.c !== item.code);
       }
     } else if (value === AGAIN) {
       all[item.code] = item.repeat ? { ...card, due: now + TEN_MIN, t: now, lt: now } : schedule(card, AGAIN, now);
@@ -465,8 +475,30 @@
       s.retry = s.retry.filter((x) => x.c !== item.code);
     }
     s.graded = true;
-    const day = new Date(now - 4 * 3600 * 1000).toLocaleDateString('sv');
+    markDay();
+    save();
+  }
+
+  function markDay() {
+    const day = new Date(Date.now() - 4 * 3600 * 1000).toLocaleDateString('sv');
     if (!state.days.includes(day)) state.days.push(day);
+  }
+
+  // запоминаем путаницу в обе стороны
+  function confuse(type, one, two) {
+    for (const [a, b] of [[one, two], [two, one]]) {
+      const row = state.confused[type][a] ||= {};
+      row[b] = (row[b] || 0) + 1;
+    }
+  }
+
+  // Ошибка в дуэли или блице: страна сразу попадает в «Повторить». Интервал не сбрасываем, это решит само повторение.
+  // picks — что выбрал вместо верного: [['flag', код], ['capital', код]]
+  function miss(m, code, picks = []) {
+    const card = cards(m)[code], now = Date.now();
+    if (!card) state.missed[m][code] = now;
+    else if (card.due > now) Object.assign(card, { due: now, t: now });
+    for (const [type, other] of picks) if (other !== code) confuse(type, code, other);
     save();
   }
 
@@ -481,11 +513,7 @@
     s.answeredAt = Date.now();
     if (!right) {
       s.wrong = true;
-      // запоминаем путаницу в обе стороны
-      for (const [a, b] of [[item.code, code], [code, item.code]]) {
-        const row = state.confused[type][a] ||= {};
-        row[b] = (row[b] || 0) + 1;
-      }
+      confuse(type, item.code, code);
       save();
     }
     if (s.mode === 'both' && s.part === 0) {
@@ -585,6 +613,28 @@
       <button class="btn" data-act="import-yes">Заменить</button><button class="btn" data-act="import-no">Отмена</button>`;
   }
 
+  // ---------- игры ----------
+
+  // Открыть раздел игры вместо главного экрана и вернуться обратно.
+  function open(id) {
+    if (session) endSession();
+    screen = $(id);
+    document.body.classList.add('playing');
+    $('#home').hidden = $('.hero').hidden = true;
+    screen.hidden = false;
+    window.scrollTo(0, 0);
+  }
+  function close() {
+    if (!screen) return;
+    screen.hidden = true;
+    screen = null;
+    document.body.classList.remove('playing');
+    $('#home').hidden = $('.hero').hidden = false;
+    renderHome();
+    window.scrollTo(0, 0);
+    Sync.now();
+  }
+
   // ---------- события ----------
 
   document.addEventListener('click', (e) => {
@@ -633,7 +683,7 @@
     else if (recall && ['1', '2', '3'].includes(e.key)) rate(+e.key - 1);
   });
 
-  const refresh = () => { if (!session && !document.hidden) renderHome(); };
+  const refresh = () => { if (!session && !screen && !document.hidden) renderHome(); };
   document.addEventListener('visibilitychange', refresh);
   setInterval(refresh, 30000);
   // второе открытое окно не должно затирать прогресс первого
@@ -645,7 +695,8 @@
   Sync.init({
     read: () => state,
     parse: normalize,
-    busy: () => !!session,
-    apply: (merged) => { state = merged; write(); if (!session) renderHome(); },
+    busy: () => !!session || !!screen,
+    apply: (merged) => { state = merged; write(); if (!session && !screen) renderHome(); },
   });
+  return { open, close, miss, markDay, save, state: () => state };
 })();

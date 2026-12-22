@@ -10,3 +10,8 @@ tools/
 vendor/
 # файлы прогресса
 krugosvetka-*.json
+# сервер дуэлей: пароль, локальная база и папка для загрузки на хостинг
+config.php
+.local-duel/
+beget/
+*.command

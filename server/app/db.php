@@ -1,0 +1,129 @@
+<?php
+// Настройки, база, ограничение частоты запросов, уборка.
+declare(strict_types=1);
+
+const ROOM_LIFE = 86400000;   // комната живёт сутки, мс
+
+function now_ms(): int
+{
+    return (int) floor(microtime(true) * 1000);
+}
+
+function config(): array
+{
+    static $config = null;
+    if ($config === null) {
+        $file = getenv('DUEL_CONFIG') ?: dirname(__DIR__) . '/config.php';
+        if (!is_file($file)) throw new RuntimeException('нет config.php');
+        $config = require $file;
+    }
+    return $config;
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo === null) {
+        $c = config();
+        try {
+            $new = new PDO("mysql:host={$c['host']};" . (isset($c['port']) ? "port={$c['port']};" : '') . "dbname={$c['database']};charset=utf8mb4", $c['user'], $c['password'], [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+                PDO::ATTR_STRINGIFY_FETCHES => false,
+                PDO::ATTR_TIMEOUT => 5,
+            ]);
+        } catch (PDOException $e) {
+            throw new RuntimeException('база недоступна', (int) $e->getCode());   // без исходного текста: там имя пользователя
+        }
+        $new->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        $new->exec('SET SESSION innodb_lock_wait_timeout = 5');
+        $pdo = $new;
+    }
+    return $pdo;
+}
+
+function sql(string $query, array $args = []): PDOStatement
+{
+    $s = db()->prepare($query);
+    $s->execute($args);
+    return $s;
+}
+
+// Таблицы создаются сами при первом открытии страницы проверки.
+function schema(): void
+{
+    $end = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+    db()->exec('CREATE TABLE IF NOT EXISTS duel_rooms (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        code CHAR(6) CHARACTER SET ascii NOT NULL UNIQUE,
+        created_at BIGINT NOT NULL,
+        state VARCHAR(10) NOT NULL,
+        settings TEXT NOT NULL,
+        game INT NOT NULL DEFAULT 0,
+        q INT NOT NULL DEFAULT 0,
+        done INT NOT NULL DEFAULT 0,
+        start_at BIGINT NOT NULL DEFAULT 0,
+        counted TINYINT NOT NULL DEFAULT 0,
+        reveal_at BIGINT NOT NULL DEFAULT 0,
+        questions MEDIUMTEXT NULL,
+        prev_codes TEXT NULL,
+        reason VARCHAR(10) NOT NULL DEFAULT \'\',
+        winner TINYINT NOT NULL DEFAULT 0,
+        KEY created_at (created_at))' . $end);
+    db()->exec('CREATE TABLE IF NOT EXISTS duel_players (
+        room_id BIGINT UNSIGNED NOT NULL,
+        slot TINYINT NOT NULL,
+        token CHAR(64) CHARACTER SET ascii NOT NULL,
+        name VARCHAR(40) NOT NULL,
+        seen_at BIGINT NOT NULL,
+        ready TINYINT NOT NULL DEFAULT 0,
+        gone TINYINT NOT NULL DEFAULT 0,
+        PRIMARY KEY (room_id, slot),
+        FOREIGN KEY (room_id) REFERENCES duel_rooms (id) ON DELETE CASCADE)' . $end);
+    db()->exec('CREATE TABLE IF NOT EXISTS duel_answers (
+        room_id BIGINT UNSIGNED NOT NULL,
+        q INT NOT NULL,
+        slot TINYINT NOT NULL,
+        c1 TINYINT NULL,
+        c2 TINYINT NULL,
+        ms INT NOT NULL,
+        good TINYINT NOT NULL,
+        points INT NOT NULL,
+        PRIMARY KEY (room_id, q, slot),
+        FOREIGN KEY (room_id) REFERENCES duel_rooms (id) ON DELETE CASCADE)' . $end);
+    db()->exec('CREATE TABLE IF NOT EXISTS duel_limits (
+        who CHAR(32) CHARACTER SET ascii NOT NULL,
+        bucket VARCHAR(10) CHARACTER SET ascii NOT NULL,
+        slice BIGINT NOT NULL,
+        n INT NOT NULL,
+        PRIMARY KEY (who, bucket),
+        KEY slice (slice))' . $end);
+}
+
+// Не больше $max запросов за $seconds с одного адреса. Сам адрес не храним, только его отпечаток.
+function limit(string $bucket, int $max, int $seconds): void
+{
+    try {
+        $who = substr(hash_hmac('sha256', $_SERVER['REMOTE_ADDR'] ?? '', 'duel' . config()['password']), 0, 32);
+        $slice = intdiv(time(), $seconds) * $seconds;
+        sql('INSERT INTO duel_limits (who, bucket, slice, n) VALUES (?, ?, ?, 1)
+             ON DUPLICATE KEY UPDATE n = IF(slice = VALUES(slice), n + 1, 1), slice = VALUES(slice)', [$who, $bucket, $slice]);
+        $n = (int) sql('SELECT n FROM duel_limits WHERE who = ? AND bucket = ?', [$who, $bucket])->fetchColumn();
+    } catch (Throwable $e) {
+        if ($bucket === 'page') return;   // страница проверки должна открыться и без базы
+        throw $e;
+    }
+    if ($n > $max) {
+        header('Retry-After: ' . ($slice + $seconds - time()));
+        throw new Refusal('often', 'Слишком много запросов. Подожди немного.', 429);
+    }
+}
+
+// Старые комнаты и отпечатки. Вместе с комнатой удаляются игроки и ответы.
+function sweep(bool $always = false): void
+{
+    if (!$always && random_int(1, 50) !== 1) return;
+    sql('DELETE FROM duel_rooms WHERE created_at < ?', [now_ms() - ROOM_LIFE]);
+    sql('DELETE FROM duel_limits WHERE slice < ?', [time() - 3600]);
+}
